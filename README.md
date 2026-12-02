@@ -1,36 +1,61 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Loop
 
-## Getting Started
+Post-quantum confidential data marketplace on QoreChain testnet `qorechain-diana`.
 
-First, run the development server:
+**One-liner:** Sell data, not your secrets. Loop seals every file to its buyer with ML-KEM-1024.
+
+## Stack
+
+- Next.js 15 (App Router) + Tailwind
+- `@qorechain/qoreseal` 0.1.0 — hybrid ML-KEM-1024 + X25519 seal/open
+- `@qorechain/qoresign` 0.2.0 — recipient cards + `signMessage` / `verifyMessage`
+- `LoopEscrow.sol` — EVM escrow on chain id **9800**
+- Ciphertext stored via Next.js API (`/api/ciphertext`) — ciphertext only
+
+## Quick start
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run prove          # offline seal→open proof
+npm run dev            # http://localhost:3000
+
+# contracts
+cd contracts && forge test
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Configure escrow
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+1. Fund the deployer address (see notes / team) from https://dashboard.qorechain.io/faucet
+2. Deploy (when confirmed):
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+cd contracts
+export DEPLOYER_KEY=$(cat ../.loop-keys/deployer.key)
+forge script script/DeployLoopEscrow.s.sol:DeployLoopEscrow \
+  --rpc-url https://evm-testnet.qore.host --broadcast --private-key $DEPLOYER_KEY
+```
 
-## Learn More
+3. Set `NEXT_PUBLIC_LOOP_ESCROW_ADDRESS` in `.env.local`.
 
-To learn more about Next.js, take a look at the following resources:
+## Limits (honest)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- QoreSeal protects **content** only — addresses, amounts, timing, envelope size are public.
+- No ZK quality proofs; preview + plaintext hash are the trust signal.
+- Local demo keys hold seal material in the browser; use throwaway testnet mnemonics only.
+- On-chain `MsgRegisterKEMKey` via QoreX native is supported in the product path; the Loop card directory unblocks sealing before that registration lands.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## License
 
-## Deploy on Vercel
+MIT
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Testnet deployment (qorechain-diana)
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+| Item | Value |
+|------|-------|
+| Chain ID | `9800` (`0x2648`) |
+| EVM RPC | `https://evm-testnet.qore.host` |
+| LoopEscrow | `0xA3B5129F46B347a37Fb105f6A1F83a81838a57F4` |
+| Delivery timeout | 3600 seconds |
+| Deployer | `0xB6c8263A7ac17D1d451CA917596889B131ea4930` / `qor1kmyzvwn6c97363gu4yt4j6yfkyc75jfs7hs9v3` |
+| Explorer | https://explore.qore.network |
+

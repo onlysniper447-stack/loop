@@ -22,7 +22,6 @@
 
 # misc
 .DS_Store
-*.pem
 
 # debug
 npm-debug.log*
@@ -30,12 +29,30 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
-.env*
-
 # vercel
 .vercel
 
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# secrets & local key material (never commit)
+.env
+.env.*
+!.env.example
+keys/
+*.pem
+*.key
+.qore/
+.loop-keys/
+cards/
+inbox/
+
+# runtime ciphertext/metadata store
+data/
+
+# foundry
+contracts/out/
+contracts/cache/
+.env.local
+contracts/broadcast/
