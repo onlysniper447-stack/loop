@@ -5,6 +5,8 @@ import { usePathname } from "next/navigation";
 import { useSession } from "@/lib/session";
 import { CHAIN, escrowAddress } from "@/lib/chain";
 import { BackNav } from "@/components/BackNav";
+import { LoopWordmark } from "@/components/LoopMark";
+import { SiteFooter } from "@/components/SiteFooter";
 
 const links = [
   { href: "/market", label: "Market" },
@@ -22,79 +24,81 @@ function linkActive(href: string, path: string) {
 
 function NavLinks({ path, className }: { path: string; className: string }) {
   return (
-    <nav className={className}>
-      {links.map((l) => (
-        <Link
-          key={l.href}
-          href={l.href}
-          className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-sm ${
-            linkActive(l.href, path) ? "bg-slate-800 text-cyan-200" : "text-slate-300 hover:bg-slate-900"
-          }`}
-        >
-          {l.label}
-        </Link>
-      ))}
+    <nav aria-label="Primary" className={className}>
+      {links.map((l) => {
+        const active = linkActive(l.href, path);
+        return (
+          <Link
+            key={l.href}
+            href={l.href}
+            aria-current={active ? "page" : undefined}
+            className={`whitespace-nowrap rounded-md px-3 py-1.5 text-sm transition ${
+              active ? "bg-surface-2 text-accent-strong ring-1 ring-line" : "text-muted hover:text-ink"
+            }`}
+          >
+            {l.label}
+          </Link>
+        );
+      })}
     </nav>
   );
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
-  const { account, mode, status, connectQorex, createLocal, disconnect, ready } = useSession();
+  const { account, wallet, mode, status, connectQorex, createLocal, disconnect, ready } = useSession();
   const escrow = escrowAddress();
   const isHome = path === "/";
+  const shownAddr = mode === "qorex" && wallet?.evmAddress ? wallet.evmAddress : account?.address.hex;
 
   return (
-    <div className="loop-grid min-h-screen">
-      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-xl">
+    <div className="loop-grid flex min-h-screen flex-col">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-surface-2 focus:px-3 focus:py-2"
+      >
+        Skip to content
+      </a>
+      <header className="sticky top-0 z-30 border-b border-line/80 bg-bg/75 backdrop-blur-xl">
         {isHome ? (
-          <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
-            <Link href="/" className="flex items-center gap-2">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-cyan-300 to-violet-400 font-bold text-slate-950">
-                L
-              </span>
-              <div>
-                <div className="text-sm font-semibold tracking-wide">Loop</div>
-                <div className="text-[11px] text-slate-400">PQ confidential data market</div>
-              </div>
+          <div className="mx-auto flex max-w-shell items-center justify-between gap-4 px-4 py-3">
+            <Link href="/" aria-label="Loop home">
+              <LoopWordmark />
             </Link>
-            <Link href="/market" className="btn-primary !py-1.5 !text-xs">
-              Open Loop
-            </Link>
+            <div className="flex items-center gap-2">
+              <Link href="/demo" className="hidden text-sm text-muted hover:text-ink sm:inline">
+                Outsider demo
+              </Link>
+              <Link href="/market" className="btn-primary !py-1.5 !text-xs">
+                Open Loop
+              </Link>
+            </div>
           </div>
         ) : (
           <>
-            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <div className="mx-auto flex max-w-shell flex-wrap items-center justify-between gap-3 px-4 py-3">
               <div className="flex min-w-0 items-center gap-6">
-                <Link href="/" className="group flex items-center gap-2">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-cyan-300 to-violet-400 font-bold text-slate-950">
-                    L
-                  </span>
-                  <div>
-                    <div className="text-sm font-semibold tracking-wide">Loop</div>
-                    <div className="text-[11px] text-slate-400">PQ confidential data market</div>
-                  </div>
+                <Link href="/" aria-label="Loop home">
+                  <LoopWordmark />
                 </Link>
                 <NavLinks path={path} className="hidden items-center gap-1 md:flex" />
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-full border border-slate-700 px-2.5 py-1 text-[11px] text-slate-300">
+                <span className="chip hidden sm:inline-flex">
                   {CHAIN.cosmosId} · EVM {CHAIN.evmId}
                 </span>
-                {!escrow && (
-                  <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-200">
-                    Escrow not deployed
-                  </span>
-                )}
-                {account ? (
+                {!escrow && <span className="chip border-warn/40 text-warn">Escrow not deployed</span>}
+                {shownAddr ? (
                   <>
-                    <span className="mono max-w-[10rem] truncate rounded-full border border-slate-700 px-2.5 py-1 text-[11px] text-cyan-100">
-                      {account.address.hex.slice(0, 8)}…{account.address.hex.slice(-4)} · {mode}
+                    <span className="chip font-mono text-accent-strong" title={shownAddr}>
+                      {shownAddr.slice(0, 6)}…{shownAddr.slice(-4)} · {mode === "qorex" ? "QoreX" : "demo key"}
                     </span>
-                    <button className="btn-ghost !py-1.5 !text-xs" onClick={() => void connectQorex()}>
-                      QoreX
-                    </button>
-                    <button className="btn-ghost !py-1.5 !text-xs" onClick={disconnect}>
+                    {mode !== "qorex" && (
+                      <button className="btn-ghost !py-1.5 !text-xs" onClick={() => void connectQorex()}>
+                        QoreX
+                      </button>
+                    )}
+                    <button className="btn-ghost !py-1.5 !text-xs" onClick={disconnect} title="Forget the key in this browser">
                       Reset
                     </button>
                   </>
@@ -112,31 +116,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 )}
               </div>
             </div>
-            <div className="mx-auto max-w-6xl px-4 pb-3 md:hidden">
+            <div className="mx-auto max-w-shell px-4 pb-2.5 md:hidden">
               <NavLinks
                 path={path}
-                className="flex items-center gap-1 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
               />
             </div>
           </>
         )}
-        {status && !isHome && (
-          <div className="border-t border-slate-800/60 bg-slate-950/60 px-4 py-1.5 text-center text-[11px] text-slate-400">
-            {status}
-          </div>
-        )}
+        <div aria-live="polite" role="status" className="empty:hidden">
+          {status && !isHome && (
+            <div className="border-t border-line/60 bg-bg/60 px-4 py-1.5 text-center text-2xs text-muted">{status}</div>
+          )}
+        </div>
       </header>
-      <main className={isHome ? "mx-auto max-w-6xl px-4 py-12 md:py-16" : "mx-auto max-w-6xl px-4 py-8"}>
+      <main
+        id="main"
+        className={`relative z-[1] mx-auto w-full max-w-shell flex-1 px-4 ${isHome ? "pt-10 md:pt-14" : "py-8"}`}
+      >
         {!isHome && <BackNav />}
         {children}
       </main>
-      {!isHome && (
-        <footer className="mx-auto max-w-6xl px-4 pb-10 text-center text-xs text-slate-500">
-          Plaintext never leaves the browser. Hybrid ML-KEM-1024 + X25519 via QoreSeal. Testnet only — QOR has no
-          value.
-          <div className="mt-1 text-slate-600">Built for QoreChain Build Before Q-Day</div>
-        </footer>
-      )}
+      <SiteFooter />
     </div>
   );
 }

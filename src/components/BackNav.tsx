@@ -55,18 +55,18 @@ export function BackNav() {
       <button
         type="button"
         onClick={goBack}
-        className="inline-flex items-center text-sm text-slate-400 transition hover:text-cyan-200"
+        className="inline-flex items-center text-sm text-muted transition hover:text-accent-strong"
       >
         ← Back
       </button>
-      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
-        <Link href="/" className="hover:text-cyan-200">
+      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-2xs text-faint">
+        <Link href="/" className="hover:text-accent-strong">
           Loop
         </Link>
         {crumbs.map((c) => (
           <span key={c.href} className="flex items-center gap-1.5">
-            <span className="text-slate-700">/</span>
-            <Link href={c.href} className="hover:text-cyan-200">
+            <span className="text-faint/50">/</span>
+            <Link href={c.href} className="hover:text-accent-strong">
               {c.label}
             </Link>
           </span>
