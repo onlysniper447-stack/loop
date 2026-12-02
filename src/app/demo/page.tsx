@@ -10,6 +10,7 @@ import {
   utf8,
   hashPlaintext,
 } from "@/lib/crypto";
+import { nextFrame } from "@/lib/errors";
 
 export default function DemoPage() {
   const [log, setLog] = useState<string[]>([]);
@@ -22,6 +23,7 @@ export default function DemoPage() {
   async function run() {
     setBusy(true);
     setLog([]);
+    await nextFrame();
     try {
       const buyer = freshSealKeys();
       const sample = utf8("Loop outsider demo — confidential brief ALPHA");
@@ -59,19 +61,23 @@ export default function DemoPage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-white">Outsider can&apos;t open it</h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Live ML-KEM-1024 hybrid seal → open in this browser. A third keypair gets{" "}
-          <code className="mono text-xs">NOT_A_RECIPIENT</code>. Same logic as{" "}
-          <code className="mono text-xs">npm run prove</code>.
+      <div className="space-y-2">
+        <p className="eyebrow">Outsider demo</p>
+        <h1 className="h-page">An outsider can&apos;t open it</h1>
+        <p className="text-sm leading-relaxed text-muted">
+          A real ML-KEM-1024 + X25519 seal and open, run in this browser. A third keypair that wasn&apos;t sealed to gets{" "}
+          <code className="mono text-xs text-ink">NOT_A_RECIPIENT</code>. Same logic as{" "}
+          <code className="mono text-xs text-ink">npm run prove</code>. No wallet or test QOR needed.
         </p>
       </div>
       <div className="panel space-y-4 p-6">
         <button className="btn-primary" disabled={busy} onClick={() => void run()}>
           {busy ? "Running…" : "Run seal → open → outsider check"}
         </button>
-        <pre className="min-h-40 whitespace-pre-wrap rounded-xl bg-slate-950 p-4 text-xs text-cyan-100">
+        <pre
+          aria-live="polite"
+          className="min-h-40 whitespace-pre-wrap break-all rounded-lg border border-line bg-bg p-4 font-mono text-xs text-accent-strong"
+        >
           {log.join("\n") || "Results appear here."}
         </pre>
       </div>

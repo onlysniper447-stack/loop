@@ -30,6 +30,10 @@ type Session = {
   publishCard: () => Promise<void>;
   connectQorex: () => Promise<void>;
   disconnect: () => void;
+  /** Drop the QoreX wallet and transact with the Loop key in this browser (creates one if missing). */
+  switchToLoopKey: () => void;
+  /** EVM address that actually signs escrow transactions in the current mode. */
+  evmAddress: `0x${string}` | null;
 };
 
 const Ctx = createContext<Session | null>(null);
@@ -117,6 +121,26 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setStatus(conn.message ?? (conn.evmAddress ? `Connected ${conn.evmAddress}` : "Connected"));
   }, []);
 
+  const switchToLoopKey = useCallback(() => {
+    setWallet(null);
+    if (!account) {
+      const id = createIdentity("Local");
+      saveIdentity(id);
+      const live = hydrate(id);
+      live.card = makeRecipientCard({
+        address: live.address.bech32,
+        sealKeys: live.sealKeys,
+        classicalKey: live.classical,
+        pqKey: live.pq,
+      });
+      setIdentity(id);
+      setAccount(live);
+      setStatus(`Switched to a Loop demo key: ${live.address.hex}`);
+    } else {
+      setStatus(`Switched to your Loop demo key: ${account.address.hex}`);
+    }
+  }, [account]);
+
   const disconnect = useCallback(() => {
     clearIdentity();
     setIdentity(null);
@@ -155,6 +179,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     publishCard,
     connectQorex,
     disconnect,
+    switchToLoopKey,
+    evmAddress:
+      typeof evmAccount === "string" ? evmAccount : evmAccount ? (evmAccount as Account).address : null,
   };
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

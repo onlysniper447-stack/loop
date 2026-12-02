@@ -6,7 +6,7 @@ export const REPO_URL = "https://github.com/onlysniper447-stack/loop";
 export function SiteFooter() {
   const escrow = escrowAddress() ?? DEPLOYED_ESCROW;
   return (
-    <footer className="relative z-[1] mx-auto mt-16 max-w-shell border-t border-line px-4 pb-10 pt-6 text-xs text-faint">
+    <footer className="relative z-[1] mx-auto mt-16 w-full max-w-shell border-t border-line px-4 pb-10 pt-6 text-xs text-faint">
       <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <span className="rounded-full border border-warn/40 bg-warn/10 px-2.5 py-1 font-medium text-warn">

@@ -11,69 +11,123 @@ import {
   type OrderView,
 } from "@/lib/escrow";
 import { escrowAddress } from "@/lib/chain";
+import { friendlyError } from "@/lib/errors";
+import { ErrorNotice, Notice } from "@/components/Notice";
 
 export default function OrdersPage() {
-  const { account } = useSession();
+  const { account, evmAddress } = useSession();
+  const [error, setError] = useState("");
   const [orders, setOrders] = useState<OrderView[]>([]);
   const [loading, setLoading] = useState(true);
   const escrow = escrowAddress();
 
   useEffect(() => {
-    if (!escrow || !account) {
+    const me = (evmAddress ?? account?.address.hex)?.toLowerCase();
+    if (!escrow || !me) {
       setLoading(false);
       return;
     }
     let cancelled = false;
+    setLoading(true);
+    setError("");
     (async () => {
-      const next = await readNextOrderId();
-      const mine: OrderView[] = [];
-      const me = account.address.hex.toLowerCase();
-      for (let id = 1n; id < next; id++) {
-        const o = await readOrder(id);
-        if (!o) continue;
-        if (o.buyer.toLowerCase() === me || o.seller.toLowerCase() === me) mine.push(o);
-      }
-      if (!cancelled) {
-        setOrders(mine.reverse());
-        setLoading(false);
+      try {
+        const next = await readNextOrderId();
+        const mine: OrderView[] = [];
+        for (let id = 1n; id < next; id++) {
+          const o = await readOrder(id);
+          if (!o) continue;
+          if (o.buyer.toLowerCase() === me || o.seller.toLowerCase() === me) mine.push(o);
+        }
+        if (!cancelled) setOrders(mine.reverse());
+      } catch (e) {
+        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        if (!cancelled) setLoading(false);
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [escrow, account]);
+  }, [escrow, account, evmAddress]);
+
+  const me = (evmAddress ?? account?.address.hex)?.toLowerCase();
+  const nextAction = (o: OrderView, seller: boolean) =>
+    o.status === 1
+      ? seller
+        ? "Your move: seal & deliver"
+        : "Waiting for seller"
+      : o.status === 2
+        ? seller
+          ? "Waiting for buyer"
+          : "Your move: decrypt & release"
+        : OrderStatusLabel[o.status] ?? String(o.status);
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold text-white">Orders</h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Seller: seal & deliver. Buyer: decrypt & confirm. Escrow releases only after confirm.
+    <div className="space-y-8">
+      <div className="max-w-xl space-y-2">
+        <p className="eyebrow">Orders</p>
+        <h1 className="h-page">Your orders</h1>
+        <p className="text-sm leading-relaxed text-muted">
+          Sellers seal &amp; deliver. Buyers decrypt, check the hash, then release. Escrow only pays out after the
+          buyer confirms.
         </p>
       </div>
-      {!account && <div className="panel p-5 text-sm text-slate-400">Create a local key or connect QoreX.</div>}
-      {!escrow && <div className="panel p-5 text-sm text-amber-100">Escrow address not set.</div>}
-      {loading && <div className="text-sm text-slate-500">Scanning chain…</div>}
+      {!account && !evmAddress && (
+        <div className="panel p-8">
+          <h2 className="font-display text-2xl text-ink">No key in this browser</h2>
+          <p className="mt-2 text-sm text-muted">Orders are found by your address. Set up a key to see yours.</p>
+          <Link href="/keys" className="btn-primary mt-5">
+            Set up a key
+          </Link>
+        </div>
+      )}
+      {!escrow && <Notice tone="warn" title="Escrow address not set" />}
+      {error && <ErrorNotice error={friendlyError(error)} onRetry={() => location.reload()} />}
+      {loading && (
+        <div className="space-y-3" aria-busy="true" aria-label="Scanning chain for your orders">
+          {[0, 1].map((i) => (
+            <div key={i} className="panel h-16 animate-pulse" />
+          ))}
+        </div>
+      )}
       <div className="space-y-3">
         {orders.map((o) => {
-          const role =
-            account && o.seller.toLowerCase() === account.address.hex.toLowerCase() ? "Seller" : "Buyer";
+          const seller = o.seller.toLowerCase() === me;
+          const yourMove = (seller && o.status === 1) || (!seller && o.status === 2);
           return (
-            <Link key={o.id.toString()} href={`/order/${o.id}`} className="panel flex items-center justify-between gap-4 p-4 hover:border-cyan-400/30">
+            <Link
+              key={o.id.toString()}
+              href={`/order/${o.id}`}
+              className={`panel flex flex-wrap items-center justify-between gap-4 p-4 transition hover:border-accent/40 ${yourMove ? "border-accent/30" : ""}`}
+            >
               <div>
-                <div className="text-sm font-medium text-white">
-                  Order #{o.id.toString()} · Listing #{o.listingId.toString()} · {role}
+                <div className="text-sm font-medium text-ink">
+                  Order #{o.id.toString()} <span className="text-faint">· listing #{o.listingId.toString()} · {seller ? "selling" : "buying"}</span>
                 </div>
-                <div className="mt-1 text-xs text-slate-500">
-                  {OrderStatusLabel[o.status] ?? o.status} · {formatEther(o.price)} QOR
+                <div className={`mt-1 text-xs ${yourMove ? "text-accent" : "text-muted"}`}>
+                  {nextAction(o, seller)} · <span className="font-mono">{formatEther(o.price)} QOR</span>
                 </div>
               </div>
-              <span className="text-xs text-cyan-300">Open →</span>
+              <span className="text-xs text-accent">Open →</span>
             </Link>
           );
         })}
-        {!loading && account && escrow && orders.length === 0 && (
-          <div className="panel p-6 text-center text-sm text-slate-400">No orders for this address yet.</div>
+        {!loading && !error && me && escrow && orders.length === 0 && (
+          <div className="panel p-8">
+            <h2 className="font-display text-2xl text-ink">No orders for this address yet</h2>
+            <p className="mt-2 max-w-md text-sm text-muted">
+              When you buy a listing, or someone buys yours, the order shows up here with what to do next.
+            </p>
+            <div className="mt-5 flex flex-wrap gap-2">
+              <Link href="/market" className="btn-primary">
+                Browse the market
+              </Link>
+              <Link href="/create" className="btn-ghost">
+                List a file
+              </Link>
+            </div>
+          </div>
         )}
       </div>
     </div>
