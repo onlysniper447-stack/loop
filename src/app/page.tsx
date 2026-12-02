@@ -1,130 +1,115 @@
-"use client";
-
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { fetchListings, formatEther, type ListingView } from "@/lib/escrow";
-import { escrowAddress, CHAIN } from "@/lib/chain";
+import { escrowAddress, explorerAddress } from "@/lib/chain";
 
-type Meta = { title?: string; description?: string; preview?: string };
+const DEPLOYED_ESCROW = "0xA3B5129F46B347a37Fb105f6A1F83a81838a57F4";
 
-export default function MarketPage() {
-  const [listings, setListings] = useState<ListingView[]>([]);
-  const [meta, setMeta] = useState<Record<string, Meta>>({});
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const escrow = escrowAddress();
+const steps = [
+  {
+    title: "Register your key",
+    body: "Generate a local demo key or connect QoreX, then publish a recipient card. Sellers need that card to seal a file to you.",
+  },
+  {
+    title: "Seller lists",
+    body: "Only the SHA3-256 hash and public metadata (title, description, preview) go on chain. The file stays in the seller's browser until a buyer pays.",
+  },
+  {
+    title: "Buyer locks payment",
+    body: "The buyer purchases the listing. Test QOR is locked in LoopEscrow — it is not sent to the seller yet.",
+  },
+  {
+    title: "Seller seals and delivers",
+    body: "The seller seals the file to the buyer's ML-KEM-1024 key (QoreSeal hybrid with X25519) and posts the ciphertext to the order.",
+  },
+  {
+    title: "Buyer decrypts and confirms",
+    body: "The buyer opens the envelope, checks the plaintext hash, and confirms. Escrow then releases payment to the seller.",
+  },
+];
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      if (!escrow) {
-        setLoading(false);
-        return;
-      }
-      try {
-        const rows = await fetchListings();
-        if (cancelled) return;
-        setListings(rows);
-        const entries = await Promise.all(
-          rows.map(async (l) => {
-            try {
-              const res = await fetch(l.metadataURI);
-              if (!res.ok) return [l.id.toString(), {}] as const;
-              return [l.id.toString(), (await res.json()) as Meta] as const;
-            } catch {
-              return [l.id.toString(), {}] as const;
-            }
-          }),
-        );
-        if (!cancelled) setMeta(Object.fromEntries(entries));
-      } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [escrow]);
+export default function HomePage() {
+  const escrow = escrowAddress() ?? DEPLOYED_ESCROW;
 
   return (
-    <div className="space-y-8">
-      <section className="panel overflow-hidden p-8">
-        <div className="max-w-2xl space-y-4">
-          <p className="text-xs font-semibold uppercase tracking-[0.2em] text-cyan-300/80">
-            Encrypted Apps · QoreChain Diana
-          </p>
-          <h1 className="text-3xl font-semibold tracking-tight text-white md:text-4xl">
+    <div className="space-y-16">
+      <section className="mx-auto max-w-2xl space-y-6 text-center">
+        <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-cyan-300 to-violet-400 text-3xl font-bold text-slate-950">
+          L
+        </span>
+        <div className="space-y-3">
+          <h1 className="text-4xl font-semibold tracking-tight text-white md:text-5xl">
             Sell data, not your secrets.
           </h1>
-          <p className="text-base leading-relaxed text-slate-300">
-            Loop seals every file to its buyer with{" "}
-            <span className="text-cyan-200">ML-KEM-1024</span> (QoreSeal hybrid). Payment sits in
-            escrow until the sealed delivery is confirmed. The platform never sees plaintext.
+          <p className="text-base leading-relaxed text-slate-300 md:text-lg">
+            A post-quantum data market on QoreChain: list a file, lock payment in escrow, and seal delivery to the
+            buyer with ML-KEM-1024. The platform never sees plaintext.
           </p>
-          <div className="flex flex-wrap gap-3 pt-2">
-            <Link href="/create" className="btn-primary">
-              Create listing
-            </Link>
-            <Link href="/keys" className="btn-ghost">
-              Register encryption key
-            </Link>
-            <a className="btn-ghost" href={CHAIN.faucet} target="_blank" rel="noreferrer">
-              Get test QOR
-            </a>
-          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+          <Link href="/market" className="btn-primary">
+            Open Loop
+          </Link>
+          <Link href="/demo" className="btn-ghost">
+            Outsider demo
+          </Link>
         </div>
       </section>
 
-      {!escrow && (
-        <div className="panel border-amber-500/30 p-5 text-sm text-amber-100">
-          <strong className="text-amber-200">Escrow contract not configured.</strong> Set{" "}
-          <code className="mono text-xs">NEXT_PUBLIC_LOOP_ESCROW_ADDRESS</code> after deploying{" "}
-          <code className="mono text-xs">LoopEscrow</code> to diana. Listings will appear here once
-          the address is wired.
-        </div>
-      )}
+      <section className="space-y-5">
+        <h2 className="text-lg font-semibold text-white">How it works</h2>
+        <ol className="space-y-3">
+          {steps.map((step, i) => (
+            <li key={step.title} className="panel flex gap-4 p-5">
+              <span className="mono shrink-0 text-sm text-cyan-300">0{i + 1}</span>
+              <div>
+                <h3 className="text-sm font-semibold text-white">{step.title}</h3>
+                <p className="mt-1 text-sm leading-relaxed text-slate-400">{step.body}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </section>
 
-      {error && <div className="panel border-rose-500/30 p-4 text-sm text-rose-200">{error}</div>}
-
-      <section className="space-y-4">
-        <div className="flex items-end justify-between gap-3">
-          <h2 className="text-lg font-semibold text-white">Open listings</h2>
-          <span className="text-xs text-slate-500">{loading ? "Loading…" : `${listings.length} active`}</span>
+      <section className="grid gap-4 md:grid-cols-2">
+        <div className="panel p-6">
+          <h2 className="text-sm font-semibold text-white">What&apos;s on chain</h2>
+          <ul className="mt-3 space-y-2 text-sm leading-relaxed text-slate-400">
+            <li>Seller and buyer addresses, price, order state, and timing.</li>
+            <li>SHA3-256 plaintext hash plus public metadata (title, description, preview, filename).</li>
+            <li>Ciphertext size and storage reference — not the file contents.</li>
+            <li>QoreSeal protects content only. There are no ZK quality proofs; preview and hash are the trust signal.</li>
+          </ul>
         </div>
-        {escrow && !loading && listings.length === 0 && (
-          <div className="panel p-8 text-center text-sm text-slate-400">
-            No active listings yet. Be the first —{" "}
-            <Link href="/create" className="text-cyan-300 hover:underline">
-              create one
-            </Link>
-            .
-          </div>
-        )}
-        <div className="grid gap-4 md:grid-cols-2">
-          {listings.map((l) => {
-            const m = meta[l.id.toString()] ?? {};
-            return (
-              <Link key={l.id.toString()} href={`/listing/${l.id}`} className="panel block p-5 transition hover:border-cyan-400/30">
-                <div className="mb-2 flex items-start justify-between gap-3">
-                  <h3 className="text-base font-semibold text-white">{m.title ?? `Listing #${l.id}`}</h3>
-                  <span className="mono rounded-lg bg-slate-900 px-2 py-1 text-xs text-cyan-200">
-                    {formatEther(l.price)} QOR
-                  </span>
-                </div>
-                <p className="line-clamp-3 text-sm text-slate-400">{m.description ?? "No description"}</p>
-                <div className="mt-4 flex items-center justify-between text-[11px] text-slate-500">
-                  <span className="mono">
-                    {l.seller.slice(0, 8)}…{l.seller.slice(-4)}
-                  </span>
-                  <span className="mono">hash {l.plaintextHash.slice(0, 10)}…</span>
-                </div>
-              </Link>
-            );
-          })}
+        <div className="panel p-6">
+          <h2 className="text-sm font-semibold text-white">What stays private</h2>
+          <ul className="mt-3 space-y-2 text-sm leading-relaxed text-slate-400">
+            <li>The plaintext file never leaves the seller&apos;s browser unsealed.</li>
+            <li>Sealing and opening happen in the browser with hybrid ML-KEM-1024 + X25519.</li>
+            <li>Local demo keys and seal material stay in that browser. Use throwaway testnet mnemonics only.</li>
+          </ul>
         </div>
       </section>
+
+      <footer className="flex flex-col items-center gap-2 border-t border-slate-800/80 pt-8 text-xs text-slate-500">
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
+          <a
+            href="https://github.com/onlysniper447-stack/loop"
+            target="_blank"
+            rel="noreferrer"
+            className="hover:text-cyan-200"
+          >
+            GitHub
+          </a>
+          <a
+            href={explorerAddress(escrow)}
+            target="_blank"
+            rel="noreferrer"
+            className="mono hover:text-cyan-200"
+          >
+            {escrow}
+          </a>
+          <span>Testnet only</span>
+        </div>
+      </footer>
     </div>
   );
 }

@@ -86,7 +86,7 @@ export default function CreatePage() {
       setMsg("Waiting for confirmation…");
       await getPublicClient().waitForTransactionReceipt({ hash: hashTx });
       setMsg("Listing created.");
-      router.push("/");
+      router.push("/market");
     } catch (err) {
       setMsg(err instanceof Error ? err.message : String(err));
     } finally {

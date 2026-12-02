@@ -1,0 +1,77 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+
+function crumbsFor(path: string): { href: string; label: string }[] {
+  if (path === "/market") return [{ href: "/market", label: "Market" }];
+  if (path.startsWith("/listing/")) {
+    const id = path.split("/")[2] ?? "";
+    return [
+      { href: "/market", label: "Market" },
+      { href: path, label: `Listing #${id}` },
+    ];
+  }
+  if (path === "/create") return [{ href: "/create", label: "Sell" }];
+  if (path === "/orders") return [{ href: "/orders", label: "Orders" }];
+  if (path.startsWith("/order/")) {
+    const id = path.split("/")[2] ?? "";
+    return [
+      { href: "/orders", label: "Orders" },
+      { href: path, label: `Order #${id}` },
+    ];
+  }
+  if (path === "/keys") return [{ href: "/keys", label: "Keys" }];
+  if (path === "/demo") return [{ href: "/demo", label: "Outsider demo" }];
+  return [{ href: path, label: path }];
+}
+
+function canGoBack(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    if (document.referrer && new URL(document.referrer).origin === window.location.origin) {
+      return true;
+    }
+  } catch {
+    // ignore malformed referrer
+  }
+  const idx = (window.history.state as { idx?: number } | null)?.idx;
+  if (typeof idx === "number") return idx > 0;
+  return false;
+}
+
+export function BackNav() {
+  const router = useRouter();
+  const path = usePathname();
+  const crumbs = crumbsFor(path);
+
+  function goBack() {
+    if (canGoBack()) router.back();
+    else router.push("/market");
+  }
+
+  return (
+    <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+      <button
+        type="button"
+        onClick={goBack}
+        className="inline-flex items-center text-sm text-slate-400 transition hover:text-cyan-200"
+      >
+        ← Back
+      </button>
+      <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+        <Link href="/" className="hover:text-cyan-200">
+          Loop
+        </Link>
+        {crumbs.map((c) => (
+          <span key={c.href} className="flex items-center gap-1.5">
+            <span className="text-slate-700">/</span>
+            <Link href={c.href} className="hover:text-cyan-200">
+              {c.label}
+            </Link>
+          </span>
+        ))}
+      </nav>
+    </div>
+  );
+}
