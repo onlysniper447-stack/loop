@@ -56,3 +56,4 @@ contracts/out/
 contracts/cache/
 .env.local
 contracts/broadcast/
+.env*

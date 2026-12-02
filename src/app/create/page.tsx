@@ -57,19 +57,23 @@ export default function CreatePage() {
       for (let i = 0; i < plaintext.length; i++) bin += String.fromCharCode(plaintext[i]!);
       sessionStorage.setItem(`loop.plaintext.${hash}`, btoa(bin));
 
-      const metaRes = await fetch("/api/metadata", {
+      // Prefer data: URI so title/description survive Vercel serverless (no disk).
+      const metaDoc = {
+        title,
+        description,
+        preview,
+        filename: file?.name,
+        bytes: plaintext.length,
+      };
+      const uri =
+        "data:application/json;base64," +
+        btoa(unescape(encodeURIComponent(JSON.stringify(metaDoc))));
+      // Best-effort mirror to API (warm cache); ignore failures.
+      void fetch("/api/metadata", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          title,
-          description,
-          preview,
-          filename: file?.name,
-          bytes: plaintext.length,
-        }),
-      });
-      if (!metaRes.ok) throw new Error(await metaRes.text());
-      const { uri } = (await metaRes.json()) as { uri: string };
+        body: JSON.stringify(metaDoc),
+      }).catch(() => undefined);
 
       const accountAddr =
         typeof evmAccount === "string" ? evmAccount : (evmAccount as Account).address;
