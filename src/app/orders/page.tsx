@@ -59,9 +59,15 @@ export default function OrdersPage() {
         : "Waiting for seller"
       : o.status === 2
         ? seller
-          ? "Waiting for buyer"
-          : "Your move: decrypt & release"
-        : OrderStatusLabel[o.status] ?? String(o.status);
+          ? "Waiting for buyer review (auto-release after window)"
+          : "Your move: decrypt, then confirm or dispute"
+        : o.status === 5
+          ? "Disputed — awaiting arbiter"
+          : o.status === 3
+            ? "Complete — paid to seller"
+            : o.status === 4
+              ? "Refunded to buyer"
+              : OrderStatusLabel[o.status] ?? String(o.status);
 
   return (
     <div className="space-y-8">

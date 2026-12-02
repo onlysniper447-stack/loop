@@ -116,6 +116,19 @@ export default function ListingDetailPage() {
             <pre className="whitespace-pre-wrap font-mono text-xs text-muted">{meta.preview}</pre>
           </div>
         )}
+        <section aria-labelledby="commitment" className="rounded-xl border border-accent/35 bg-accent/[0.06] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="commitment" className="text-sm font-semibold text-ink">
+              Seller&apos;s commitment
+            </h2>
+            <span className="font-mono text-2xs text-faint">SHA3-256 · on chain since listing</span>
+          </div>
+          <p className="mt-3 break-all font-mono text-sm text-accent-strong">{listing.plaintextHash}</p>
+          <p className="mt-3 text-xs leading-relaxed text-muted">
+            The seller fixed this hash of the file before anyone paid. After delivery your browser decrypts the file and
+            compares its hash to this one: a match lets you release payment, a mismatch lets you dispute.
+          </p>
+        </section>
         <dl className="divide-y divide-line/70 rounded-xl border border-line text-xs">
           <div className="grid gap-1 p-3 sm:grid-cols-[9rem_1fr]">
             <dt className="text-faint">Seller</dt>
@@ -124,10 +137,6 @@ export default function ListingDetailPage() {
                 {listing.seller}
               </a>
             </dd>
-          </div>
-          <div className="grid gap-1 p-3 sm:grid-cols-[9rem_1fr]">
-            <dt className="text-faint">Plaintext hash</dt>
-            <dd className="break-all font-mono text-ink">{listing.plaintextHash}</dd>
           </div>
           <div className="grid gap-1 p-3 sm:grid-cols-[9rem_1fr]">
             <dt className="text-faint">File</dt>
@@ -147,7 +156,8 @@ export default function ListingDetailPage() {
           <ol className="space-y-1.5 text-xs text-muted">
             <li>1. Your payment is locked in LoopEscrow — not sent to the seller.</li>
             <li>2. The seller seals the file to your ML-KEM-1024 key.</li>
-            <li>3. You decrypt, check the hash, then release payment.</li>
+            <li>3. You decrypt and check the hash against the commitment, then confirm — or dispute a mismatch.</li>
+            <li>4. Silence after the review window releases payment to the seller.</li>
           </ol>
           {!listing.active ? (
             <Notice tone="warn" title="This listing is no longer active" />

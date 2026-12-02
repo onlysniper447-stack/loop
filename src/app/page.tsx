@@ -5,6 +5,7 @@ import { SealFlowDiagram } from "@/components/SealFlowDiagram";
 import { LiveChainChip } from "@/components/LiveChainChip";
 import { DEPLOYED_ESCROW, REPO_URL } from "@/components/SiteFooter";
 import { IconCheck, IconKey, IconList, IconLock, IconSeal } from "@/components/StepIcons";
+import { EscrowRulesPanel } from "@/components/EscrowRules";
 
 const steps = [
   {
@@ -17,7 +18,7 @@ const steps = [
     icon: IconList,
     who: "Seller",
     title: "List the file",
-    body: "Only its SHA3-256 hash and public metadata go on chain. The file itself stays in your browser.",
+    body: "The seller commits the file's SHA3-256 hash on chain with public metadata. The file itself stays in their browser.",
   },
   {
     icon: IconLock,
@@ -34,8 +35,8 @@ const steps = [
   {
     icon: IconCheck,
     who: "Buyer",
-    title: "Open, check, release",
-    body: "The buyer decrypts, sees the hash match the listing, and confirms. Escrow pays the seller.",
+    title: "Check, then confirm or dispute",
+    body: "The buyer decrypts and compares the hash to the commitment. Match: confirm and the seller is paid. Mismatch: dispute within the review window.",
   },
 ];
 
@@ -147,6 +148,7 @@ export default function HomePage() {
             );
           })}
         </ol>
+        <EscrowRulesPanel className="md:ml-[16.666%]" />
       </section>
 
       {/* ── Examples ── */}

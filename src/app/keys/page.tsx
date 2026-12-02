@@ -7,6 +7,7 @@ import { toHex } from "@/lib/crypto";
 import { formatEther, getPublicClient } from "@/lib/escrow";
 import { friendlyError, type Friendly } from "@/lib/errors";
 import { ErrorNotice, Notice } from "@/components/Notice";
+import { EscrowRulesPanel } from "@/components/EscrowRules";
 import { fetchKemKey } from "@qorechain/qoreseal/network";
 
 const LOW_BALANCE_WEI = 50_000_000_000_000_000n; // 0.05 QOR — enough for a few escrow txs on diana
@@ -330,6 +331,8 @@ export default function KeysPage() {
           )}
         </section>
       )}
+
+      <EscrowRulesPanel />
 
       <section className="panel space-y-3 p-6">
         <h2 className="text-sm font-semibold text-ink">Look up someone&apos;s recipient key</h2>

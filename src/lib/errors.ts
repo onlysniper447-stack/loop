@@ -43,6 +43,21 @@ export function friendlyError(err: unknown): Friendly {
       raw,
     };
   }
+  if (t.includes("reviewwindowopen")) {
+    return { kind: "other", title: "Review window still open", detail: "The buyer can still confirm or dispute. Auto-release unlocks when the countdown ends.", raw };
+  }
+  if (t.includes("reviewwindowclosed")) {
+    return { kind: "other", title: "Review window has closed", detail: "Disputes are only accepted inside the review window. The payment can now be released to the seller.", raw };
+  }
+  if (t.includes("hashmatchescommitment")) {
+    return { kind: "other", title: "Nothing to dispute", detail: "The hash you computed matches the seller's commitment, so the file is what was listed.", raw };
+  }
+  if (t.includes("notarbiter")) {
+    return { kind: "other", title: "Only the arbiter can resolve disputes", detail: "Switch to the arbiter account to settle this order.", raw };
+  }
+  if (t.includes("timeoutnotelapsed")) {
+    return { kind: "other", title: "Delivery timeout not reached", detail: "Refunds open once the delivery timeout has passed since payment.", raw };
+  }
   if (t.includes("buyer has not published")) {
     return {
       kind: "no-card",

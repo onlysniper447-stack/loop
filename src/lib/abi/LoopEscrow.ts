@@ -1,3 +1,4 @@
+// Generated from contracts/out/LoopEscrow.sol/LoopEscrow.json (forge build). Do not edit by hand.
 export const loopEscrowAbi = [
   {
     "type": "constructor",
@@ -6,9 +7,32 @@ export const loopEscrowAbi = [
         "name": "deliveryTimeout_",
         "type": "uint256",
         "internalType": "uint256"
+      },
+      {
+        "name": "reviewWindow_",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "arbiter_",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "arbiter",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -122,6 +146,24 @@ export const loopEscrowAbi = [
   },
   {
     "type": "function",
+    "name": "dispute",
+    "inputs": [
+      {
+        "name": "orderId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "computedHash",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "getListing",
     "inputs": [
       {
@@ -221,6 +263,16 @@ export const loopEscrowAbi = [
             "name": "paidAt",
             "type": "uint256",
             "internalType": "uint256"
+          },
+          {
+            "name": "deliveredAt",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "disputedHash",
+            "type": "bytes32",
+            "internalType": "bytes32"
           }
         ]
       }
@@ -342,6 +394,16 @@ export const loopEscrowAbi = [
         "name": "paidAt",
         "type": "uint256",
         "internalType": "uint256"
+      },
+      {
+        "name": "deliveredAt",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "disputedHash",
+        "type": "bytes32",
+        "internalType": "bytes32"
       }
     ],
     "stateMutability": "view"
@@ -379,17 +441,98 @@ export const loopEscrowAbi = [
     "stateMutability": "view"
   },
   {
-    "type": "event",
-    "name": "DeliveryTimeoutUpdated",
+    "type": "function",
+    "name": "release",
     "inputs": [
       {
-        "name": "oldTimeout",
+        "name": "orderId",
         "type": "uint256",
-        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "releaseAvailableAt",
+    "inputs": [
+      {
+        "name": "orderId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "resolve",
+    "inputs": [
+      {
+        "name": "orderId",
+        "type": "uint256",
         "internalType": "uint256"
       },
       {
-        "name": "newTimeout",
+        "name": "refundBuyer",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "reviewWindow",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "event",
+    "name": "DisputeResolved",
+    "inputs": [
+      {
+        "name": "orderId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "arbiter",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "refundedBuyer",
+        "type": "bool",
+        "indexed": false,
+        "internalType": "bool"
+      },
+      {
+        "name": "recipient",
+        "type": "address",
+        "indexed": false,
+        "internalType": "address"
+      },
+      {
+        "name": "price",
         "type": "uint256",
         "indexed": false,
         "internalType": "uint256"
@@ -430,6 +573,37 @@ export const loopEscrowAbi = [
         "type": "string",
         "indexed": false,
         "internalType": "string"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "OrderAutoReleased",
+    "inputs": [
+      {
+        "name": "orderId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "caller",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "seller",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "price",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
       }
     ],
     "anonymous": false
@@ -489,6 +663,37 @@ export const loopEscrowAbi = [
       },
       {
         "name": "envelopeHash",
+        "type": "bytes32",
+        "indexed": false,
+        "internalType": "bytes32"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "OrderDisputed",
+    "inputs": [
+      {
+        "name": "orderId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "buyer",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "committedHash",
+        "type": "bytes32",
+        "indexed": false,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "computedHash",
         "type": "bytes32",
         "indexed": false,
         "internalType": "bytes32"
@@ -565,6 +770,11 @@ export const loopEscrowAbi = [
   },
   {
     "type": "error",
+    "name": "HashMatchesCommitment",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "IncorrectPayment",
     "inputs": []
   },
@@ -590,6 +800,11 @@ export const loopEscrowAbi = [
   },
   {
     "type": "error",
+    "name": "NotArbiter",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "NotBuyer",
     "inputs": []
   },
@@ -606,6 +821,16 @@ export const loopEscrowAbi = [
   {
     "type": "error",
     "name": "Reentrancy",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "ReviewWindowClosed",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "ReviewWindowOpen",
     "inputs": []
   },
   {

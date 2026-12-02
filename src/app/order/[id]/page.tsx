@@ -7,6 +7,10 @@ import { useSession } from "@/lib/session";
 import {
   confirmTx,
   deliverTx,
+  disputeTx,
+  OrderStatus,
+  releaseTx,
+  resolveTx,
   formatEther,
   getPublicClient,
   OrderStatusLabel,
@@ -34,9 +38,25 @@ import { explorerAddress, explorerTx } from "@/lib/chain";
 import { friendlyError, nextFrame, type Friendly } from "@/lib/errors";
 import { Stepper, stepsAt, type Step } from "@/components/Stepper";
 import { ErrorNotice, Notice } from "@/components/Notice";
+import { EscrowRulesPanel, formatDuration, useEscrowRules } from "@/components/EscrowRules";
 import type { MessageSignature } from "@qorechain/qoresign";
 
-const DELIVERY_TIMEOUT_S = 3600n;
+function useNow(ms = 1000) {
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => {
+    const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), ms);
+    return () => clearInterval(t);
+  }, [ms]);
+  return BigInt(now);
+}
+
+function countdown(secs: bigint) {
+  const s = Number(secs);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  return h > 0 ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m ${String(r).padStart(2, "0")}s`;
+}
 
 const SELLER_STEPS = [
   "Load the file from this browser",
@@ -55,6 +75,9 @@ const VERIFY_STEPS = [
   "Verify seller signature",
 ];
 const RELEASE_STEPS = ["Send confirm & release transaction", "Wait for block confirmation"];
+const DISPUTE_STEPS = ["Send dispute with your computed hash", "Wait for block confirmation"];
+const CLAIM_STEPS = ["Send release transaction", "Wait for block confirmation"];
+const RESOLVE_STEPS = ["Send arbiter resolution", "Wait for block confirmation"];
 
 type Verified = {
   expected: `0x${string}`;
@@ -102,7 +125,7 @@ function HashMatchPanel({ v }: { v: Verified }) {
       <p className="mt-4 text-sm leading-relaxed text-muted">
         {v.match
           ? "The decrypted file is byte-for-byte what the seller committed to when listing. Releasing pays the seller."
-          : "The decrypted file is not what was listed. Don't release — wait for the delivery timeout and refund instead."}
+          : "The decrypted file is not what the seller committed to. Don't release — dispute it inside the review window so the payment stays frozen for the arbiter."}
       </p>
       <ul className="mt-3 space-y-1 text-xs text-muted">
         <li>
@@ -134,6 +157,8 @@ export default function OrderPage() {
   const [lastTx, setLastTx] = useState("");
   const [verified, setVerified] = useState<Verified | null>(null);
   const [notFound, setNotFound] = useState(false);
+  const rules = useEscrowRules();
+  const now = useNow();
 
   const refresh = useCallback(async () => {
     try {
@@ -351,6 +376,43 @@ export default function OrderPage() {
     }
   }
 
+  /** Shared two-step tx runner (send → confirm) with stepper + friendly errors. */
+  async function runTx(label: string, labels: string[], send: () => Promise<`0x${string}`>) {
+    setBusy(true);
+    setErr(null);
+    let at = 0;
+    try {
+      setSteps({ label, list: stepsAt(labels, 0, "active", { 0: "Approve in your wallet if asked" }) });
+      const hash = await send();
+      setLastTx(hash);
+      at = 1;
+      setSteps({ label, list: stepsAt(labels, 1, "active", { 0: hash }) });
+      await getPublicClient().waitForTransactionReceipt({ hash });
+      setSteps({ label, list: stepsAt(labels, 2, "done", { 0: hash }) });
+      await refresh();
+    } catch (e) {
+      setSteps({ label, list: stepsAt(labels, at, "error") });
+      setErr(friendlyError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function dispute() {
+    if (!order || !evmClient || !evmAddress || !verified || verified.match) return;
+    void runTx("Dispute progress", DISPUTE_STEPS, () => disputeTx(evmClient, evmAddress, order.id, verified.computed));
+  }
+
+  function claim() {
+    if (!order || !evmClient || !evmAddress) return;
+    void runTx("Release progress", CLAIM_STEPS, () => releaseTx(evmClient, evmAddress, order.id));
+  }
+
+  function resolve(refundBuyer: boolean) {
+    if (!order || !evmClient || !evmAddress) return;
+    void runTx("Resolution progress", RESOLVE_STEPS, () => resolveTx(evmClient, evmAddress, order.id, refundBuyer));
+  }
+
   async function doRefund() {
     if (!order || !evmClient || !evmAddress) return;
     setBusy(true);
@@ -388,27 +450,34 @@ export default function OrderPage() {
     );
 
   const status = order.status;
-  const refundAt = order.paidAt + DELIVERY_TIMEOUT_S;
-  const nowS = BigInt(Math.floor(Date.now() / 1000));
-  const refundMins = refundAt > nowS ? Number((refundAt - nowS + 59n) / 60n) : 0;
-  const track = ["Paid", "Delivered", "Released"];
-  const trackIndex = status === 3 ? 3 : status === 2 ? 2 : status === 1 ? 1 : 0;
+  const deliveryTimeout = rules?.deliveryTimeout ?? 3600n;
+  const refundAt = order.paidAt + deliveryTimeout;
+  const refundLeft = refundAt > now ? refundAt - now : 0n;
+  const v2 = !!rules?.v2 && order.deliveredAt > 0n;
+  const releaseAt = v2 && rules?.reviewWindow ? order.deliveredAt + rules.reviewWindow : null;
+  const releaseLeft = releaseAt !== null && releaseAt > now ? releaseAt - now : 0n;
+  const windowOpen = releaseAt !== null && releaseLeft > 0n;
+  const isArbiter = !!rules?.arbiter && !!evmAddress && rules.arbiter.toLowerCase() === evmAddress.toLowerCase();
+  const track = status === OrderStatus.Disputed ? ["Paid", "Delivered", "Disputed"] : ["Paid", "Delivered", "Released"];
+  const trackIndex = status === 3 || status === OrderStatus.Disputed ? 3 : status === 2 ? 2 : status === 1 ? 1 : 0;
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <header className="space-y-3">
         <p className="eyebrow">
-          Order #{order.id.toString()} · {role === "seller" ? "you're the seller" : role === "buyer" ? "you're the buyer" : "view only"}
+          Order #{order.id.toString()} · {role === "seller" ? "you're the seller" : role === "buyer" ? "you're the buyer" : isArbiter ? "you're the arbiter" : "view only"}
         </p>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <h1 className="h-page">{formatEther(order.price)} QOR</h1>
-          <span className="chip text-ink">{status === 4 ? "Refunded" : OrderStatusLabel[status]}</span>
+          <span className={`chip ${status === OrderStatus.Disputed ? "border-warn/40 text-warn" : "text-ink"}`}>
+            {status === OrderStatus.Complete ? "Paid to seller" : status === OrderStatus.Refunded ? "Refunded to buyer" : OrderStatusLabel[status]}
+          </span>
         </div>
         {status !== 4 && (
           <ol className="grid grid-cols-3 gap-2" aria-label="Order progress">
             {track.map((t, i) => (
               <li key={t} className="space-y-1.5">
-                <div className={`h-1 rounded-full ${i < trackIndex ? "bg-accent" : "bg-line"}`} />
+                <div className={`h-1 rounded-full ${i < trackIndex ? (t === "Disputed" ? "bg-warn" : "bg-accent") : "bg-line"}`} />
                 <div className={`text-2xs ${i < trackIndex ? "text-ink" : "text-faint"}`}>{t}</div>
               </li>
             ))}
@@ -455,20 +524,48 @@ export default function OrderPage() {
             </button>
           </>
         )}
+        {status === 2 && releaseAt !== null && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-bg/60 p-4" aria-live="polite">
+            <div>
+              <div className="text-2xs uppercase tracking-[0.14em] text-faint">Review window</div>
+              <div className="mt-1 font-mono text-lg text-ink">
+                {windowOpen ? `Auto-release in ${countdown(releaseLeft)}` : "Ended — release available"}
+              </div>
+              <p className="mt-1 text-xs text-muted">
+                {windowOpen
+                  ? "Until then the buyer can confirm or dispute. With no dispute, the payment goes to the seller."
+                  : "No dispute was filed. Anyone can now release the payment to the seller."}
+              </p>
+            </div>
+          </div>
+        )}
         {role === "seller" && status === 2 && (
-          <Notice tone="info" title="Delivered — waiting for the buyer">
-            The buyer decrypts, checks the hash and releases payment.
-          </Notice>
+          <>
+            <Notice tone="info" title="Delivered — waiting for the buyer">
+              The buyer decrypts and checks the file against your committed hash, then confirms or disputes.
+              {!v2 && " This escrow version has no review window, so payment needs the buyer's confirm."}
+            </Notice>
+            {v2 && (
+              <button className="btn-primary w-full py-3" disabled={busy || windowOpen} onClick={claim}>
+                {windowOpen ? `Claim payment available in ${countdown(releaseLeft)}` : "Claim payment (auto-release)"}
+              </button>
+            )}
+          </>
+        )}
+        {role === "other" && status === 2 && v2 && !windowOpen && (
+          <button className="btn-ghost w-full" disabled={busy || !evmAddress} onClick={claim}>
+            Release payment to seller
+          </button>
         )}
 
         {role === "buyer" && status === 1 && (
           <>
             <Notice tone="info" title="Waiting for the seller to seal & deliver">
               Your payment is locked in LoopEscrow. If nothing arrives,{" "}
-              {refundMins > 0 ? `you can refund in about ${refundMins} min.` : "you can refund now."}
+              {refundLeft > 0n ? `you can refund in ${countdown(refundLeft)} (delivery timeout).` : "you can refund now."}
             </Notice>
-            <button className="btn-danger w-full" disabled={busy || refundMins > 0} onClick={() => void doRefund()}>
-              {refundMins > 0 ? `Refund available in ~${refundMins} min` : "Refund my payment"}
+            <button className="btn-danger w-full" disabled={busy || refundLeft > 0n} onClick={() => void doRefund()}>
+              {refundLeft > 0n ? `Refund available in ${countdown(refundLeft)}` : "Refund my payment"}
             </button>
           </>
         )}
@@ -514,19 +611,77 @@ export default function OrderPage() {
                     ? "Sends the confirm transaction. The seller receives the locked QOR."
                     : "Disabled — the file didn't pass the checks above."}
                 </p>
+                {!verified.match && (
+                  <div className="space-y-2 pt-2">
+                    <button
+                      className="btn-danger w-full py-3"
+                      disabled={busy || !v2 || !windowOpen}
+                      onClick={dispute}
+                      aria-describedby="dispute-hint"
+                    >
+                      {busy ? "Disputing…" : "Dispute (hash mismatch)"}
+                    </button>
+                    <p id="dispute-hint" className="text-xs text-faint">
+                      {!v2
+                        ? "This escrow version has no dispute path. Don't confirm."
+                        : windowOpen
+                          ? `Records your computed hash on chain and freezes the payment for the arbiter. ${countdown(releaseLeft)} left in the review window.`
+                          : "The review window has closed, so a dispute is no longer accepted."}
+                    </p>
+                  </div>
+                )}
               </div>
             )}
           </>
         )}
 
-        {status === 3 && (
-          <Notice tone="good" title="Complete — escrow released to the seller" />
+        {status === OrderStatus.Disputed && (
+          <section className="space-y-4 rounded-xl border border-warn/40 bg-warn/[0.06] p-5" aria-labelledby="disputed">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 id="disputed" className="text-sm font-semibold text-ink">
+                Disputed — awaiting arbiter
+              </h2>
+              <span className="rounded-full bg-warn/15 px-2.5 py-1 font-mono text-xs text-warn">✗ Mismatch reported</span>
+            </div>
+            <dl className="space-y-3 text-xs">
+              <div>
+                <dt className="text-faint">Seller&apos;s commitment — plaintext hash on the listing</dt>
+                <dd className="mt-0.5 break-all font-mono text-ink">{listing?.plaintextHash ?? "…"}</dd>
+              </div>
+              <div>
+                <dt className="text-faint">Buyer&apos;s computed hash — recorded on chain with the dispute</dt>
+                <dd className="mt-0.5 break-all font-mono text-bad">{order.disputedHash}</dd>
+              </div>
+            </dl>
+            <p className="text-xs leading-relaxed text-muted">
+              The payment stays locked. The testnet arbiter compares the commitment, the seller-signed envelope
+              ({short(order.envelopeHash)}) and the buyer&apos;s hash, then pays the buyer or the seller.
+            </p>
+            {isArbiter && (
+              <div className="grid gap-2 border-t border-warn/25 pt-4 sm:grid-cols-2">
+                <button className="btn-danger" disabled={busy} onClick={() => resolve(true)}>
+                  Resolve: refund buyer
+                </button>
+                <button className="btn-ghost" disabled={busy} onClick={() => resolve(false)}>
+                  Resolve: pay seller
+                </button>
+              </div>
+            )}
+          </section>
         )}
+
+        {status === 3 && <Notice tone="good" title="Complete — escrow paid to the seller" />}
         {status === 4 && <Notice tone="warn" title="Refunded to the buyer" />}
-        {role === "other" && (
+        {role === "other" && !isArbiter && (
           <Notice tone="info" title="You're not part of this order">
             Switch to the buyer or seller key in this browser to act on it.
           </Notice>
+        )}
+        {rules && rules.v2 && (status === 1 || status === 2) && (
+          <p className="text-2xs text-faint">
+            Rules: refund after {formatDuration(rules.deliveryTimeout)} if undelivered · {formatDuration(rules.reviewWindow ?? 3600n)} review window
+            after delivery, then auto-release.
+          </p>
         )}
         {lastTx && (
           <a className="inline-block text-xs text-accent hover:underline" href={explorerTx(lastTx)} target="_blank" rel="noreferrer">
@@ -534,6 +689,7 @@ export default function OrderPage() {
           </a>
         )}
       </section>
+      <EscrowRulesPanel showSentences={false} />
     </div>
   );
 }
