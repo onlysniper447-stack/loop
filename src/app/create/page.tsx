@@ -29,7 +29,7 @@ const EXAMPLES = [
 ];
 
 export default function CreatePage() {
-  const { account, evmClient, evmAddress } = useSession();
+  const { account, evmClient, evmAddress, evmAccount } = useSession();
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -59,7 +59,7 @@ export default function CreatePage() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setErr(null);
-    if (!account || !evmClient || !evmAddress) {
+    if (!account || !evmClient || !evmAccount || !evmAddress) {
       setErr(plainError("You need a key first", "Create a Loop demo key or connect QoreX on the Keys page."));
       return;
     }
@@ -93,7 +93,7 @@ export default function CreatePage() {
 
       at = 1;
       setSteps(stepsAt(STEPS, 1, "active", { 1: "Approve in your wallet if asked" }));
-      const hashTx = await createListingTx(evmClient, evmAddress, {
+      const hashTx = await createListingTx(evmClient, evmAccount, {
         priceQor: price,
         plaintextHash: hash,
         metadataURI: uri,

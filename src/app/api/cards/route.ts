@@ -21,6 +21,11 @@ export async function POST(req: NextRequest) {
       card,
       sealPublic,
       bech32: body?.bech32,
+      // ML-DSA-87 public key (hex). 2592 bytes → 5184 hex chars.
+      pqPublicKey:
+        typeof body?.pqPublicKey === "string" && /^(0x)?[0-9a-fA-F]{5184}$/.test(body.pqPublicKey)
+          ? body.pqPublicKey
+          : undefined,
       updatedAt: new Date().toISOString(),
     };
     await storePut("cards", key, doc);

@@ -16,7 +16,7 @@ const STEPS = ["Send payment to LoopEscrow", "Wait for block confirmation"];
 
 export default function ListingDetailPage() {
   const { id } = useParams<{ id: string }>();
-  const { evmClient, evmAddress, account } = useSession();
+  const { evmClient, evmAddress, evmAccount, account } = useSession();
   const router = useRouter();
   const [listing, setListing] = useState<ListingView | null>(null);
   const [loadErr, setLoadErr] = useState<Friendly | null>(null);
@@ -56,7 +56,7 @@ export default function ListingDetailPage() {
 
   async function buy() {
     setErr(null);
-    if (!listing || !evmClient || !evmAddress) {
+    if (!listing || !evmClient || !evmAccount || !evmAddress) {
       setErr(plainError("You need a key first", "Create a Loop demo key or connect QoreX on the Keys page."));
       return;
     }
@@ -64,7 +64,7 @@ export default function ListingDetailPage() {
     let at = 0;
     try {
       setSteps(stepsAt(STEPS, 0, "active", { 0: `${formatEther(listing.price)} QOR + gas` }));
-      const hash = await buyTx(evmClient, evmAddress, listing.id, listing.price);
+      const hash = await buyTx(evmClient, evmAccount, listing.id, listing.price);
       at = 1;
       setSteps(stepsAt(STEPS, 1, "active", { 0: hash }));
       await getPublicClient().waitForTransactionReceipt({ hash });

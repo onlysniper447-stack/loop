@@ -31,6 +31,25 @@ export function getPublicClient(): PublicClient {
   });
 }
 
+/**
+ * Who signs an escrow transaction.
+ * - Loop demo key: a viem local `Account` → viem signs in the browser and sends `eth_sendRawTransaction`.
+ * - Injected wallet (QoreX / MetaMask): the address → viem asks the wallet via `eth_sendTransaction`.
+ */
+export type Signer = Account | `0x${string}`;
+
+/**
+ * Never hand viem a bare address when the client holds a local key for it: a string `account`
+ * overrides the client's local account and turns the call into RPC-side signing
+ * (`eth_sendTransaction`), which public RPCs reject.
+ */
+export function signerFor(client: WalletClient, account: Signer): Signer {
+  if (typeof account !== "string") return account;
+  const own = client.account;
+  if (own && own.type === "local" && own.address.toLowerCase() === account.toLowerCase()) return own;
+  return account;
+}
+
 export function walletFromPrivateKey(pk: `0x${string}`): { account: Account; client: WalletClient } {
   const account = privateKeyToAccount(pk);
   const client = createWalletClient({
@@ -243,7 +262,7 @@ export async function fetchListings(maxScan = 50): Promise<ListingView[]> {
 
 export async function createListingTx(
   client: WalletClient,
-  account: `0x${string}`,
+  account: Signer,
   args: { priceQor: string; plaintextHash: `0x${string}`; metadataURI: string },
 ): Promise<Hash> {
   const price = parseEther(args.priceQor);
@@ -252,14 +271,14 @@ export async function createListingTx(
     abi: loopEscrowAbi,
     functionName: "createListing",
     args: [price, args.plaintextHash, args.metadataURI],
-    account,
+    account: signerFor(client, account),
     chain: dianaChain,
   });
 }
 
 export async function buyTx(
   client: WalletClient,
-  account: `0x${string}`,
+  account: Signer,
   listingId: bigint,
   price: bigint,
 ): Promise<Hash> {
@@ -269,14 +288,14 @@ export async function buyTx(
     functionName: "buy",
     args: [listingId],
     value: price,
-    account,
+    account: signerFor(client, account),
     chain: dianaChain,
   });
 }
 
 export async function deliverTx(
   client: WalletClient,
-  account: `0x${string}`,
+  account: Signer,
   args: { orderId: bigint; pointer: string; envelopeHash: `0x${string}` },
 ): Promise<Hash> {
   return client.writeContract({
@@ -284,14 +303,14 @@ export async function deliverTx(
     abi: loopEscrowAbi,
     functionName: "deliver",
     args: [args.orderId, args.pointer, args.envelopeHash],
-    account,
+    account: signerFor(client, account),
     chain: dianaChain,
   });
 }
 
 export async function confirmTx(
   client: WalletClient,
-  account: `0x${string}`,
+  account: Signer,
   orderId: bigint,
 ): Promise<Hash> {
   return client.writeContract({
@@ -299,14 +318,14 @@ export async function confirmTx(
     abi: loopEscrowAbi,
     functionName: "confirm",
     args: [orderId],
-    account,
+    account: signerFor(client, account),
     chain: dianaChain,
   });
 }
 
 export async function refundTx(
   client: WalletClient,
-  account: `0x${string}`,
+  account: Signer,
   orderId: bigint,
 ): Promise<Hash> {
   return client.writeContract({
@@ -314,14 +333,14 @@ export async function refundTx(
     abi: loopEscrowAbi,
     functionName: "refund",
     args: [orderId],
-    account,
+    account: signerFor(client, account),
     chain: dianaChain,
   });
 }
 
 function write(
   client: WalletClient,
-  account: `0x${string}`,
+  account: Signer,
   functionName: "dispute" | "release" | "resolve",
   args: readonly unknown[],
 ): Promise<Hash> {
@@ -331,23 +350,23 @@ function write(
     functionName,
     // viem narrows args per function; the wrappers below are the typed surface.
     args: args as never,
-    account,
+    account: signerFor(client, account),
     chain: dianaChain,
   });
 }
 
 /** Buyer, inside the review window: record the mismatching SHA3-256 and freeze the order. */
-export function disputeTx(client: WalletClient, account: `0x${string}`, orderId: bigint, computedHash: `0x${string}`) {
+export function disputeTx(client: WalletClient, account: Signer, orderId: bigint, computedHash: `0x${string}`) {
   return write(client, account, "dispute", [orderId, computedHash]);
 }
 
 /** Anyone, after deliveredAt + reviewWindow: pay the seller. */
-export function releaseTx(client: WalletClient, account: `0x${string}`, orderId: bigint) {
+export function releaseTx(client: WalletClient, account: Signer, orderId: bigint) {
   return write(client, account, "release", [orderId]);
 }
 
 /** Arbiter only: settle a Disputed order. */
-export function resolveTx(client: WalletClient, account: `0x${string}`, orderId: bigint, refundBuyer: boolean) {
+export function resolveTx(client: WalletClient, account: Signer, orderId: bigint, refundBuyer: boolean) {
   return write(client, account, "resolve", [orderId, refundBuyer]);
 }
 

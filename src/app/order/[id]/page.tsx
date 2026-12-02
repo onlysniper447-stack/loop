@@ -31,6 +31,7 @@ import {
   signEnvelope,
   toHex,
   verifyEnvelopeSig,
+  pqFingerprint,
   envelopeFromText,
   fromUtf8,
 } from "@/lib/crypto";
@@ -85,7 +86,11 @@ type Verified = {
   match: boolean;
   envelopeExpected: `0x${string}`;
   envelopeComputed: `0x${string}`;
-  signature: "valid" | "invalid" | "absent";
+  /** valid: both layers verify · unverified: classical OK, no seller PQ key to check the ML-DSA-87 layer · invalid: blocks release. */
+  signature: "valid" | "unverified" | "invalid" | "absent";
+  sigNote?: string;
+  /** Fingerprint of the ML-DSA-87 key used, and where it came from. */
+  pqKey?: { fingerprint: string; source: "card+envelope" | "envelope" | "card" };
   preview: string;
   bytes: number;
   outsider: { blocked: boolean; code?: string };
@@ -134,8 +139,24 @@ function HashMatchPanel({ v }: { v: Verified }) {
         </li>
         <li>
           Seller signature:{" "}
-          {v.signature === "valid" ? "✓ valid (QoreSign)" : v.signature === "invalid" ? "✗ invalid" : "not attached to this delivery"}
+          {v.signature === "valid"
+            ? "✓ valid (QoreSign: secp256k1 + ML-DSA-87)"
+            : v.signature === "unverified"
+              ? "⚠ signature unverified (no seller PQ key) — the classical part checks out, the ML-DSA-87 part couldn't be checked"
+              : v.signature === "invalid"
+                ? `✗ ${v.sigNote ?? "invalid"}`
+                : "not attached to this delivery"}
         </li>
+        {v.pqKey && (
+          <li>
+            Seller ML-DSA-87 key: <span className="font-mono text-ink">{v.pqKey.fingerprint}</span>{" "}
+            {v.pqKey.source === "card+envelope"
+              ? "(matches the seller's published Loop key card)"
+              : v.pqKey.source === "card"
+                ? "(from the seller's published Loop key card)"
+                : "(from the delivery; seller has no published key card to compare — check the fingerprint with them)"}
+          </li>
+        )}
         <li>
           Outsider test: {v.outsider.blocked ? `✓ a fresh outsider key can't open it (${v.outsider.code})` : "✗ outsider opened it"}
         </li>
@@ -146,7 +167,7 @@ function HashMatchPanel({ v }: { v: Verified }) {
 
 export default function OrderPage() {
   const { id } = useParams<{ id: string }>();
-  const { account, evmClient, evmAddress } = useSession();
+  const { account, evmClient, evmAddress, evmAccount } = useSession();
   const [order, setOrder] = useState<OrderView | null>(null);
   const [listing, setListing] = useState<ListingView | null>(null);
   const [loadErr, setLoadErr] = useState<Friendly | null>(null);
@@ -185,7 +206,7 @@ export default function OrderPage() {
   }, [account, evmAddress, order]);
 
   async function sealAndDeliver() {
-    if (!order || !listing || !account || !evmClient || !evmAddress) return;
+    if (!order || !listing || !account || !evmClient || !evmAccount || !evmAddress) return;
     setBusy(true);
     setErr(null);
     setNote("");
@@ -249,6 +270,8 @@ export default function OrderPage() {
             envelopeHash: sealed.envelopeHash,
             signature,
             sellerBech32: account.address.bech32,
+            // ML-DSA-87 public key, so the buyer can verify the PQ layer of the signature.
+            sellerPqPublicKey: toHex(account.pq.publicKey),
           },
         }),
       });
@@ -256,7 +279,7 @@ export default function OrderPage() {
       const { pointer } = (await up.json()) as { pointer: string };
 
       await show(5, { 5: "Approve in your wallet if asked" });
-      const hash = await deliverTx(evmClient, evmAddress, {
+      const hash = await deliverTx(evmClient, evmAccount, {
         orderId: order.id,
         pointer,
         envelopeHash: sealed.envelopeHash,
@@ -314,15 +337,47 @@ export default function OrderPage() {
       await show(4, { 2: `${plaintext.length.toLocaleString()} bytes`, 3: short(computed) });
       const signature = doc.meta?.signature as MessageSignature | undefined;
       let sig: Verified["signature"] = "absent";
+      let sigNote: string | undefined;
+      let pqKey: Verified["pqKey"];
       if (signature && doc.meta?.sellerBech32) {
-        sig = verifyEnvelopeSig({
-          envelopeHash: order.envelopeHash,
-          orderId: order.id.toString(),
-          signerBech32: doc.meta.sellerBech32,
-          signature,
-        })
-          ? "valid"
-          : "invalid";
+        // Seller's ML-DSA-87 key: from the delivery, cross-checked against their published Loop key card.
+        const hexRe = /^(0x)?[0-9a-fA-F]+$/;
+        const envPqHex = typeof doc.meta.sellerPqPublicKey === "string" && hexRe.test(doc.meta.sellerPqPublicKey)
+          ? (doc.meta.sellerPqPublicKey as string) : undefined;
+        let cardPqHex: string | undefined;
+        try {
+          const cr = await fetch(`/api/cards/${order.seller.toLowerCase()}`);
+          if (cr.ok) {
+            const cd = await cr.json();
+            if (typeof cd?.pqPublicKey === "string" && hexRe.test(cd.pqPublicKey)) cardPqHex = cd.pqPublicKey;
+          }
+        } catch {
+          /* key card optional */
+        }
+        const norm = (h: string) => (h.startsWith("0x") ? h : `0x${h}`).toLowerCase() as `0x${string}`;
+        if (envPqHex && cardPqHex && norm(envPqHex) !== norm(cardPqHex)) {
+          sig = "invalid";
+          sigNote = "ML-DSA-87 key in the delivery differs from the seller's published key card";
+        } else {
+          const keyHex = envPqHex ?? cardPqHex;
+          const pk = keyHex ? fromHex(norm(keyHex)) : undefined;
+          sig = verifyEnvelopeSig({
+            envelopeHash: order.envelopeHash,
+            orderId: order.id.toString(),
+            signerBech32: doc.meta.sellerBech32,
+            signature,
+            pqPublicKey: pk,
+            expectedSigner: order.seller,
+          });
+          if (pk) {
+            pqKey = {
+              fingerprint: pqFingerprint(pk),
+              source: envPqHex && cardPqHex ? "card+envelope" : envPqHex ? "envelope" : "card",
+            };
+          }
+          if (sig === "unverified") sigNote = "signature unverified (no seller PQ key)";
+          if (sig === "invalid") sigNote = "signature invalid";
+        }
       }
 
       const outsider = outsiderCannotOpen({ envelope, orderId: order.id.toString(), buyerAddress: order.buyer });
@@ -332,7 +387,9 @@ export default function OrderPage() {
       });
       if (!match) list[3] = { ...list[3]!, state: "error", note: "does not match listing" };
       if (sig === "absent") list[4] = { ...list[4]!, state: "skipped", note: "no signature attached" };
-      if (sig === "invalid") list[4] = { ...list[4]!, state: "error", note: "signature invalid" };
+      if (sig === "invalid") list[4] = { ...list[4]!, state: "error", note: sigNote ?? "signature invalid" };
+      if (sig === "unverified") list[4] = { ...list[4]!, state: "skipped", note: sigNote };
+      if (sig === "valid" && pqKey) list[4] = { ...list[4]!, note: `ML-DSA-87 ${pqKey.fingerprint}` };
       setSteps({ label: "Verification progress", list });
       setVerified({
         expected: listing.plaintextHash,
@@ -341,6 +398,8 @@ export default function OrderPage() {
         envelopeExpected: order.envelopeHash,
         envelopeComputed,
         signature: sig,
+        sigNote,
+        pqKey,
         preview: fromUtf8(plaintext).slice(0, 2000),
         bytes: plaintext.length,
         outsider,
@@ -355,13 +414,13 @@ export default function OrderPage() {
 
   /** Phase 2 — only reachable after a ✓ Match. */
   async function release() {
-    if (!order || !evmClient || !evmAddress || !verified?.match || verified.signature === "invalid") return;
+    if (!order || !evmClient || !evmAccount || !evmAddress || !verified?.match || verified.signature === "invalid") return;
     setBusy(true);
     setErr(null);
     let at = 0;
     try {
       setSteps({ label: "Release progress", list: stepsAt(RELEASE_STEPS, 0, "active", { 0: "Approve in your wallet if asked" }) });
-      const hash = await confirmTx(evmClient, evmAddress, order.id);
+      const hash = await confirmTx(evmClient, evmAccount, order.id);
       setLastTx(hash);
       at = 1;
       setSteps({ label: "Release progress", list: stepsAt(RELEASE_STEPS, 1, "active", { 0: hash }) });
@@ -399,26 +458,26 @@ export default function OrderPage() {
   }
 
   function dispute() {
-    if (!order || !evmClient || !evmAddress || !verified || verified.match) return;
-    void runTx("Dispute progress", DISPUTE_STEPS, () => disputeTx(evmClient, evmAddress, order.id, verified.computed));
+    if (!order || !evmClient || !evmAccount || !evmAddress || !verified || verified.match) return;
+    void runTx("Dispute progress", DISPUTE_STEPS, () => disputeTx(evmClient, evmAccount, order.id, verified.computed));
   }
 
   function claim() {
-    if (!order || !evmClient || !evmAddress) return;
-    void runTx("Release progress", CLAIM_STEPS, () => releaseTx(evmClient, evmAddress, order.id));
+    if (!order || !evmClient || !evmAccount || !evmAddress) return;
+    void runTx("Release progress", CLAIM_STEPS, () => releaseTx(evmClient, evmAccount, order.id));
   }
 
   function resolve(refundBuyer: boolean) {
-    if (!order || !evmClient || !evmAddress) return;
-    void runTx("Resolution progress", RESOLVE_STEPS, () => resolveTx(evmClient, evmAddress, order.id, refundBuyer));
+    if (!order || !evmClient || !evmAccount || !evmAddress) return;
+    void runTx("Resolution progress", RESOLVE_STEPS, () => resolveTx(evmClient, evmAccount, order.id, refundBuyer));
   }
 
   async function doRefund() {
-    if (!order || !evmClient || !evmAddress) return;
+    if (!order || !evmClient || !evmAccount || !evmAddress) return;
     setBusy(true);
     setErr(null);
     try {
-      const hash = await refundTx(evmClient, evmAddress, order.id);
+      const hash = await refundTx(evmClient, evmAccount, order.id);
       setLastTx(hash);
       await getPublicClient().waitForTransactionReceipt({ hash });
       await refresh();
@@ -607,9 +666,13 @@ export default function OrderPage() {
                   {busy ? "Releasing…" : "Confirm & release escrow"}
                 </button>
                 <p id="release-hint" className="text-xs text-faint">
-                  {verified.match && verified.signature !== "invalid"
-                    ? "Sends the confirm transaction. The seller receives the locked QOR."
-                    : "Disabled — the file didn't pass the checks above."}
+                  {!verified.match
+                    ? "Disabled — the decrypted file doesn't match the listing hash."
+                    : verified.signature === "invalid"
+                      ? "Disabled — the seller signature on this delivery is invalid."
+                      : verified.signature === "unverified" || verified.signature === "absent"
+                        ? "The hash matches. The seller signature couldn't be fully checked, so confirm only if you're satisfied. Sends the confirm transaction; the seller receives the locked QOR."
+                        : "Sends the confirm transaction. The seller receives the locked QOR."}
                 </p>
                 {!verified.match && (
                   <div className="space-y-2 pt-2">

@@ -19,6 +19,8 @@ import {
 import {
   signMessage,
   verifyMessage,
+  isQoreSignError,
+  parseAddress,
   deriveClassicalKey,
   deriveCanonicalPqKey,
   addressFromPublicKey,
@@ -127,26 +129,52 @@ export function signEnvelope(args: {
   });
 }
 
+export type EnvelopeSigStatus =
+  /** Classical + ML-DSA-87 layers both verify. */
+  | "valid"
+  /** Classical layer verifies, but no seller ML-DSA-87 public key was available to check the PQ layer. */
+  | "unverified"
+  /** A layer fails, or the key is not the seller's. */
+  | "invalid";
+
+/**
+ * Verify a delivery signature. Unlike a bare boolean, this distinguishes
+ * "we could not check the PQ layer" (no seller key) from "the signature is wrong".
+ */
 export function verifyEnvelopeSig(args: {
   envelopeHash: `0x${string}`;
   orderId: bigint | number | string;
   signerBech32: string;
   signature: MessageSignature;
   pqPublicKey?: Uint8Array;
-}): boolean {
+  /** On-chain seller (0x…). The signer must be this account, not just any valid signer. */
+  expectedSigner?: string;
+}): EnvelopeSigStatus {
   try {
+    if (args.expectedSigner && parseAddress(args.signerBech32).hex.toLowerCase() !== args.expectedSigner.toLowerCase()) {
+      return "invalid";
+    }
     verifyMessage({
       chainId: CHAIN.cosmosId,
       signer: args.signerBech32,
       data: utf8(`loop-envelope|order:${args.orderId}|hash:${args.envelopeHash}`),
       signature: args.signature,
       pqPublicKey: args.pqPublicKey,
-      requirePq: Boolean(args.pqPublicKey),
+      requirePq: true,
     });
-    return true;
-  } catch {
-    return false;
+    return "valid";
+  } catch (err) {
+    // verifyMessage checks the classical layer first, so KEY_NOT_REGISTERED means
+    // the classical signature already verified and only the PQ key is missing.
+    if (!args.pqPublicKey && isQoreSignError(err, "KEY_NOT_REGISTERED")) return "unverified";
+    return "invalid";
   }
+}
+
+/** Short, human-checkable fingerprint of an ML-DSA-87 public key (SHA3-256, first 8 bytes). */
+export function pqFingerprint(pk: Uint8Array): string {
+  const h = toHex(sha3_256(pk)).slice(2, 18);
+  return h.match(/.{4}/g)!.join(":");
 }
 
 export function makeRecipientCard(args: {

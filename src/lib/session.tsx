@@ -108,6 +108,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         bech32: account.address.bech32,
         card: account.card,
         sealPublic,
+        // ML-DSA-87 public key, so buyers can check this seller's delivery signatures.
+        pqPublicKey: toHex(account.pq.publicKey),
       }),
     });
     if (!res.ok) throw new Error(await res.text());
