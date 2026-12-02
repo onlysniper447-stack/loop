@@ -1,0 +1,34 @@
+import { NextRequest, NextResponse } from "next/server";
+import { storePut } from "@/lib/blobStore";
+
+export const runtime = "nodejs";
+
+export async function POST(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const address = String(body?.address ?? "").toLowerCase();
+    const card = body?.card;
+    const sealPublic = body?.sealPublic;
+    if (!/^0x[a-f0-9]{40}$/.test(address) && !address.startsWith("qor1")) {
+      return NextResponse.json({ error: "address required" }, { status: 400 });
+    }
+    if (!card || !sealPublic?.mlkemPublicKey || !sealPublic?.x25519PublicKey) {
+      return NextResponse.json({ error: "card + sealPublic required" }, { status: 400 });
+    }
+    const key = address.replace(/[^a-z0-9]/g, "_");
+    const doc = {
+      address,
+      card,
+      sealPublic,
+      bech32: body?.bech32,
+      updatedAt: new Date().toISOString(),
+    };
+    await storePut("cards", key, doc);
+    return NextResponse.json({ ok: true, uri: `/api/cards/${encodeURIComponent(address)}` });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      { status: 500 },
+    );
+  }
+}

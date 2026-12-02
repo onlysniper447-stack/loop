@@ -45,8 +45,8 @@ keys/
 *.key
 .qore/
 .loop-keys/
-cards/
-inbox/
+/cards/
+/inbox/
 
 # runtime ciphertext/metadata store
 data/
