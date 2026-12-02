@@ -32,6 +32,15 @@ export default function HomePage() {
   return (
     <div className="space-y-16">
       <section className="mx-auto max-w-2xl space-y-6 text-center">
+        <a
+          href="https://build.qorechain.io"
+          target="_blank"
+          rel="noreferrer"
+          className="mx-auto inline-flex items-center gap-2 rounded-full border border-cyan-400/30 bg-cyan-400/10 px-3 py-1 text-xs font-medium text-cyan-200 hover:border-cyan-300/60"
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-cyan-300" />
+          Built for QoreChain · Build Before Q-Day
+        </a>
         <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-cyan-300 to-violet-400 text-3xl font-bold text-slate-950">
           L
         </span>
@@ -109,6 +118,7 @@ export default function HomePage() {
           </a>
           <span>Testnet only</span>
         </div>
+        <p>Built for QoreChain Build Before Q-Day · Encrypted Apps</p>
       </footer>
     </div>
   );

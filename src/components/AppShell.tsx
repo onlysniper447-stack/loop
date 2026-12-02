@@ -134,6 +134,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <footer className="mx-auto max-w-6xl px-4 pb-10 text-center text-xs text-slate-500">
           Plaintext never leaves the browser. Hybrid ML-KEM-1024 + X25519 via QoreSeal. Testnet only — QOR has no
           value.
+          <div className="mt-1 text-slate-600">Built for QoreChain Build Before Q-Day</div>
         </footer>
       )}
     </div>
