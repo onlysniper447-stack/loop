@@ -3,9 +3,19 @@ pragma solidity ^0.8.24;
 
 /// @title LoopEscrow
 /// @notice Escrow for Loop, a post-quantum confidential data marketplace.
-///         Buyer funds lock in escrow; seller delivers a ciphertext pointer;
-///         buyer confirms and the seller is paid. Funds are never stuck:
-///         undelivered orders can be refunded after `deliveryTimeout`.
+///
+///  Trust model
+///  - Commit at listing: the seller commits `plaintextHash` (SHA3-256 of the file).
+///  - Commit at delivery: the seller posts a ciphertext pointer + `envelopeHash`.
+///  - Buyer review window (`reviewWindow` after delivery): the buyer decrypts off-chain,
+///    checks the file against `plaintextHash`, then either `confirm`s (pays seller) or
+///    `dispute`s with the hash they computed (freezes the order).
+///  - Silence is acceptance: after the window, anyone may `release` to the seller.
+///  - Never delivered: the buyer may `refund` after `deliveryTimeout`.
+///  - Disputes go to a trusted testnet `arbiter`, who `resolve`s to buyer or seller.
+///    Decryption is off-chain, so the contract cannot prove a bad delivery by itself;
+///    the committed hashes, the seller-signed envelope and the buyer's computed hash
+///    are the evidence the arbiter weighs.
 contract LoopEscrow {
     // -------------------------------------------------------------------------
     // Types
@@ -15,8 +25,9 @@ contract LoopEscrow {
         None,
         Paid,
         Delivered,
-        Complete,
-        Refunded
+        Complete, // paid out to seller (confirm, auto-release, or arbiter)
+        Refunded, // paid back to buyer (delivery timeout, or arbiter)
+        Disputed // buyer reported a hash mismatch inside the review window
     }
 
     struct Listing {
@@ -36,6 +47,8 @@ contract LoopEscrow {
         string ciphertextPointer;
         bytes32 envelopeHash;
         uint256 paidAt;
+        uint256 deliveredAt;
+        bytes32 disputedHash; // SHA3-256 the buyer computed, when disputing
     }
 
     // -------------------------------------------------------------------------
@@ -46,7 +59,14 @@ contract LoopEscrow {
     uint256 public nextOrderId = 1;
 
     /// @notice Seconds after payment before the buyer may refund if undelivered.
-    uint256 public deliveryTimeout;
+    uint256 public immutable deliveryTimeout;
+
+    /// @notice Seconds after delivery during which the buyer may confirm or dispute.
+    ///         After it, anyone may release the payment to the seller.
+    uint256 public immutable reviewWindow;
+
+    /// @notice Trusted testnet arbiter that resolves disputes.
+    address public immutable arbiter;
 
     mapping(uint256 => Listing) public listings;
     mapping(uint256 => Order) public orders;
@@ -91,7 +111,27 @@ contract LoopEscrow {
         uint256 price
     );
 
-    event DeliveryTimeoutUpdated(uint256 oldTimeout, uint256 newTimeout);
+    event OrderDisputed(
+        uint256 indexed orderId,
+        address indexed buyer,
+        bytes32 committedHash,
+        bytes32 computedHash
+    );
+
+    event OrderAutoReleased(
+        uint256 indexed orderId,
+        address indexed caller,
+        address indexed seller,
+        uint256 price
+    );
+
+    event DisputeResolved(
+        uint256 indexed orderId,
+        address indexed arbiter,
+        bool refundedBuyer,
+        address recipient,
+        uint256 price
+    );
 
     // -------------------------------------------------------------------------
     // Errors
@@ -107,6 +147,10 @@ contract LoopEscrow {
     error NotBuyer();
     error BadStatus();
     error TimeoutNotElapsed();
+    error ReviewWindowOpen();
+    error ReviewWindowClosed();
+    error HashMatchesCommitment();
+    error NotArbiter();
     error ZeroAddress();
     error TransferFailed();
     error Reentrancy();
@@ -130,10 +174,16 @@ contract LoopEscrow {
     // Constructor
     // -------------------------------------------------------------------------
 
-    /// @param deliveryTimeout_ default delivery window (e.g. 3600 for a 1h demo).
-    constructor(uint256 deliveryTimeout_) {
+    /// @param deliveryTimeout_ seconds after payment before an undelivered order can be refunded.
+    /// @param reviewWindow_ seconds after delivery for the buyer to confirm or dispute.
+    /// @param arbiter_ trusted dispute resolver (the deployer on testnet).
+    constructor(uint256 deliveryTimeout_, uint256 reviewWindow_, address arbiter_) {
         require(deliveryTimeout_ > 0, "timeout");
+        require(reviewWindow_ > 0, "window");
+        if (arbiter_ == address(0)) revert ZeroAddress();
         deliveryTimeout = deliveryTimeout_;
+        reviewWindow = reviewWindow_;
+        arbiter = arbiter_;
         _status = _NOT_ENTERED;
     }
 
@@ -189,7 +239,9 @@ contract LoopEscrow {
             status: OrderStatus.Paid,
             ciphertextPointer: "",
             envelopeHash: bytes32(0),
-            paidAt: block.timestamp
+            paidAt: block.timestamp,
+            deliveredAt: 0,
+            disputedHash: bytes32(0)
         });
 
         emit OrderPaid(orderId, listingId, msg.sender, listing.seller, listing.price);
@@ -213,6 +265,7 @@ contract LoopEscrow {
 
         order.ciphertextPointer = ciphertextPointer;
         order.envelopeHash = envelopeHash;
+        order.deliveredAt = block.timestamp;
         order.status = OrderStatus.Delivered;
 
         emit OrderDelivered(orderId, msg.sender, ciphertextPointer, envelopeHash);
@@ -235,6 +288,66 @@ contract LoopEscrow {
         _pay(seller, price);
 
         emit OrderConfirmed(orderId, msg.sender, seller, price);
+    }
+
+    // -------------------------------------------------------------------------
+    // Buyer: dispute a delivery whose plaintext does not match the commitment
+    // -------------------------------------------------------------------------
+
+    /// @param computedHash SHA3-256 of the plaintext the buyer decrypted. Must differ
+    ///        from the listing's committed `plaintextHash` (a match is not a dispute).
+    function dispute(uint256 orderId, bytes32 computedHash) external {
+        Order storage order = orders[orderId];
+        if (order.status == OrderStatus.None) revert OrderNotFound();
+        if (order.buyer != msg.sender) revert NotBuyer();
+        if (order.status != OrderStatus.Delivered) revert BadStatus();
+        if (block.timestamp >= order.deliveredAt + reviewWindow) revert ReviewWindowClosed();
+        if (computedHash == bytes32(0)) revert InvalidHash();
+        bytes32 committed = listings[order.listingId].plaintextHash;
+        if (computedHash == committed) revert HashMatchesCommitment();
+
+        order.disputedHash = computedHash;
+        order.status = OrderStatus.Disputed;
+
+        emit OrderDisputed(orderId, msg.sender, committed, computedHash);
+    }
+
+    // -------------------------------------------------------------------------
+    // Anyone: auto-release to the seller after the review window
+    // -------------------------------------------------------------------------
+
+    function release(uint256 orderId) external nonReentrant {
+        Order storage order = orders[orderId];
+        if (order.status == OrderStatus.None) revert OrderNotFound();
+        if (order.status != OrderStatus.Delivered) revert BadStatus();
+        if (block.timestamp < order.deliveredAt + reviewWindow) revert ReviewWindowOpen();
+
+        uint256 price = order.price;
+        address seller = order.seller;
+        order.status = OrderStatus.Complete;
+
+        _pay(seller, price);
+
+        emit OrderAutoReleased(orderId, msg.sender, seller, price);
+    }
+
+    // -------------------------------------------------------------------------
+    // Arbiter: resolve a dispute
+    // -------------------------------------------------------------------------
+
+    function resolve(uint256 orderId, bool refundBuyer) external nonReentrant {
+        if (msg.sender != arbiter) revert NotArbiter();
+        Order storage order = orders[orderId];
+        if (order.status == OrderStatus.None) revert OrderNotFound();
+        if (order.status != OrderStatus.Disputed) revert BadStatus();
+
+        uint256 price = order.price;
+        address recipient = refundBuyer ? order.buyer : order.seller;
+        order.status = refundBuyer ? OrderStatus.Refunded : OrderStatus.Complete;
+
+        _pay(recipient, price);
+
+        emit DisputeResolved(orderId, msg.sender, refundBuyer, recipient, price);
     }
 
     // -------------------------------------------------------------------------
@@ -272,6 +385,13 @@ contract LoopEscrow {
         Order storage order = orders[orderId];
         if (order.status != OrderStatus.Paid) return 0;
         return order.paidAt + deliveryTimeout;
+    }
+
+    /// @notice When anyone may call `release` (0 unless the order is Delivered).
+    function releaseAvailableAt(uint256 orderId) external view returns (uint256) {
+        Order storage order = orders[orderId];
+        if (order.status != OrderStatus.Delivered) return 0;
+        return order.deliveredAt + reviewWindow;
     }
 
     // -------------------------------------------------------------------------
