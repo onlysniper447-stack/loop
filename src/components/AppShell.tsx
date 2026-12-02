@@ -69,9 +69,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link href="/demo" className="hidden text-sm text-muted hover:text-ink sm:inline">
                 Outsider demo
               </Link>
-              <Link href="/market" className="btn-primary !py-1.5 !text-xs">
-                Open Loop
-              </Link>
             </div>
           </div>
         ) : (
