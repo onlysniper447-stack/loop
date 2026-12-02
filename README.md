@@ -90,7 +90,8 @@ MIT
 |------|-------|
 | Chain ID | `9800` (`0x2648`) |
 | EVM RPC | `https://evm-testnet.qore.host` |
-| LoopEscrow (v2: review window, dispute, auto-release) | _pending deploy_ |
+| LoopEscrow (v2: review window, dispute, auto-release) | `0xcDbdaaD6E81425F3e45b47377052Af10Ec9548C8` |
+| v2 deploy tx | `0x0a07f0c10e39c1549d2c91816001ce55f180ed4ec3230c23f5c59f16bf925c1d` (block 11165673) |
 | LoopEscrow (v1, superseded) | `0xA3B5129F46B347a37Fb105f6A1F83a81838a57F4` |
 | Delivery timeout | 3600 seconds |
 | Review window | 3600 seconds |

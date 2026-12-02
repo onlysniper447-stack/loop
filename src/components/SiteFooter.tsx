@@ -1,6 +1,6 @@
 import { escrowAddress, explorerAddress } from "@/lib/chain";
 
-export const DEPLOYED_ESCROW = "0xA3B5129F46B347a37Fb105f6A1F83a81838a57F4";
+export const DEPLOYED_ESCROW = "0xcDbdaaD6E81425F3e45b47377052Af10Ec9548C8";
 export const REPO_URL = "https://github.com/onlysniper447-stack/loop";
 
 export function SiteFooter() {
