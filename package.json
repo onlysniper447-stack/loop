@@ -16,7 +16,7 @@
     "@qorechain/qoreseal": "^0.1.0",
     "@qorechain/qoresign": "^0.2.0",
     "@scure/bip39": "^2.4.0",
-    "next": "^15.2.4",
+    "next": "^15.5.29",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "viem": "^2.58.8"
