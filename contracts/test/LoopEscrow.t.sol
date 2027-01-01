@@ -495,4 +495,232 @@ contract LoopEscrowTest is Test {
         vm.expectRevert(LoopEscrow.BadStatus.selector);
         escrow.resolve(orderId, false);
     }
+
+    // ----------------------- reentrancy & edge cases -----------------------
+
+    function test_constructor_revertsZeroTimeout() public {
+        vm.expectRevert("timeout");
+        new LoopEscrow(0, WINDOW, arbiter);
+    }
+
+    function test_buy_revertsOverpaymentAndUnderpayment() public {
+        uint256 listingId = _list();
+        vm.prank(buyer);
+        vm.expectRevert(LoopEscrow.IncorrectPayment.selector);
+        escrow.buy{value: PRICE + 1}(listingId);
+
+        vm.prank(buyer);
+        vm.expectRevert(LoopEscrow.IncorrectPayment.selector);
+        escrow.buy{value: PRICE - 1}(listingId);
+    }
+
+    function test_deactivateListing_revertsMissingListing() public {
+        vm.prank(seller);
+        vm.expectRevert(LoopEscrow.ListingNotFound.selector);
+        escrow.deactivateListing(999);
+    }
+
+    function test_deactivateListing_doesNotAffectExistingOrder() public {
+        uint256 listingId = _list();
+        uint256 orderId = _buy(listingId);
+
+        vm.prank(seller);
+        escrow.deactivateListing(listingId);
+
+        vm.prank(seller);
+        escrow.deliver(orderId, "ipfs://cipher/1", keccak256("env"));
+
+        uint256 beforeSeller = seller.balance;
+        vm.prank(buyer);
+        escrow.confirm(orderId);
+        assertEq(seller.balance, beforeSeller + PRICE);
+    }
+
+    function test_deliver_revertsZeroEnvelopeHash() public {
+        uint256 listingId = _list();
+        uint256 orderId = _buy(listingId);
+        vm.prank(seller);
+        vm.expectRevert(LoopEscrow.InvalidHash.selector);
+        escrow.deliver(orderId, "ipfs://cipher/1", bytes32(0));
+    }
+
+    function test_nonexistentOrder_revertsOrderNotFound() public {
+        vm.prank(seller);
+        vm.expectRevert(LoopEscrow.OrderNotFound.selector);
+        escrow.deliver(999, "ipfs://cipher/1", keccak256("env"));
+
+        vm.prank(buyer);
+        vm.expectRevert(LoopEscrow.OrderNotFound.selector);
+        escrow.confirm(999);
+
+        vm.prank(buyer);
+        vm.expectRevert(LoopEscrow.OrderNotFound.selector);
+        escrow.dispute(999, BAD_HASH);
+
+        vm.prank(stranger);
+        vm.expectRevert(LoopEscrow.OrderNotFound.selector);
+        escrow.release(999);
+
+        vm.prank(arbiter);
+        vm.expectRevert(LoopEscrow.OrderNotFound.selector);
+        escrow.resolve(999, true);
+
+        vm.prank(buyer);
+        vm.expectRevert(LoopEscrow.OrderNotFound.selector);
+        escrow.refund(999);
+    }
+
+    function test_exactBoundaryTimestamps_reviewWindowAndTimeout() public {
+        // Dispute succeeds at deliveredAt + reviewWindow - 1, reverts at exact deliveredAt + reviewWindow
+        uint256 orderA = _delivered();
+        uint256 relAtA = escrow.releaseAvailableAt(orderA);
+        vm.warp(relAtA - 1);
+        vm.prank(stranger);
+        vm.expectRevert(LoopEscrow.ReviewWindowOpen.selector);
+        escrow.release(orderA);
+
+        vm.prank(buyer);
+        escrow.dispute(orderA, BAD_HASH);
+        assertEq(uint8(escrow.getOrder(orderA).status), uint8(LoopEscrow.OrderStatus.Disputed));
+
+        // Release succeeds at exact deliveredAt + reviewWindow; dispute reverts at exact boundary
+        uint256 orderB = _delivered();
+        uint256 relAtB = escrow.releaseAvailableAt(orderB);
+        vm.warp(relAtB);
+        vm.prank(buyer);
+        vm.expectRevert(LoopEscrow.ReviewWindowClosed.selector);
+        escrow.dispute(orderB, BAD_HASH);
+
+        uint256 beforeSeller = seller.balance;
+        vm.prank(stranger);
+        escrow.release(orderB);
+        assertEq(seller.balance, beforeSeller + PRICE);
+
+        // Refund reverts at paidAt + deliveryTimeout - 1, succeeds at exact paidAt + deliveryTimeout
+        uint256 listingId = _list();
+        uint256 orderC = _buy(listingId);
+        uint256 refAtC = escrow.refundAvailableAt(orderC);
+        vm.warp(refAtC - 1);
+        vm.prank(buyer);
+        vm.expectRevert(LoopEscrow.TimeoutNotElapsed.selector);
+        escrow.refund(orderC);
+
+        uint256 beforeBuyer = buyer.balance;
+        vm.warp(refAtC);
+        vm.prank(buyer);
+        escrow.refund(orderC);
+        assertEq(buyer.balance, beforeBuyer + PRICE);
+    }
+
+    function test_reentrancy_blockedOnConfirmAndRelease() public {
+        ReentrantReceiver attacker = new ReentrantReceiver(escrow);
+        vm.deal(address(attacker), 10 ether);
+
+        vm.prank(address(attacker));
+        uint256 listingId = escrow.createListing(PRICE, HASH, META);
+        uint256 orderId = _buy(listingId);
+
+        vm.prank(address(attacker));
+        escrow.deliver(orderId, "ipfs://cipher/1", keccak256("env"));
+
+        attacker.arm(orderId, ReentrantReceiver.Attack.Release);
+        uint256 beforeAttacker = address(attacker).balance;
+        vm.prank(buyer);
+        escrow.confirm(orderId);
+        // Reentrant call inside receive() reverted, payout still completed once
+        assertEq(address(attacker).balance, beforeAttacker + PRICE);
+        assertTrue(attacker.reentryFailed());
+    }
+
+    function test_reentrancy_blockedOnRefund() public {
+        ReentrantReceiver attacker = new ReentrantReceiver(escrow);
+        vm.deal(address(attacker), 10 ether);
+
+        uint256 listingId = _list();
+        vm.prank(address(attacker));
+        uint256 orderId = escrow.buy{value: PRICE}(listingId);
+
+        vm.warp(block.timestamp + TIMEOUT);
+        attacker.arm(orderId, ReentrantReceiver.Attack.Refund);
+
+        uint256 beforeAttacker = address(attacker).balance;
+        vm.prank(address(attacker));
+        escrow.refund(orderId);
+        assertEq(address(attacker).balance, beforeAttacker + PRICE);
+        assertTrue(attacker.reentryFailed());
+    }
+
+    function test_transferFailed_whenRecipientRejectsEther() public {
+        RejectingReceiver rejector = new RejectingReceiver();
+        vm.prank(address(rejector));
+        uint256 listingId = escrow.createListing(PRICE, HASH, META);
+        uint256 orderId = _buy(listingId);
+
+        vm.prank(address(rejector));
+        escrow.deliver(orderId, "ipfs://cipher/1", keccak256("env"));
+
+        vm.prank(buyer);
+        vm.expectRevert(LoopEscrow.TransferFailed.selector);
+        escrow.confirm(orderId);
+    }
+
+    function testFuzz_happyPath_arbitraryPrice(uint96 rawPrice) public {
+        uint256 price = bound(uint256(rawPrice), 1, 50 ether);
+        vm.prank(seller);
+        uint256 listingId = escrow.createListing(price, HASH, META);
+
+        vm.prank(buyer);
+        uint256 orderId = escrow.buy{value: price}(listingId);
+
+        vm.prank(seller);
+        escrow.deliver(orderId, "ipfs://cipher/fuzz", keccak256("env"));
+
+        uint256 beforeSeller = seller.balance;
+        vm.prank(buyer);
+        escrow.confirm(orderId);
+        assertEq(seller.balance, beforeSeller + price);
+    }
+}
+
+contract ReentrantReceiver {
+    enum Attack {
+        None,
+        Release,
+        Refund
+    }
+
+    LoopEscrow internal immutable target;
+    uint256 internal attackOrderId;
+    Attack internal mode;
+    bool public reentryFailed;
+
+    constructor(LoopEscrow target_) {
+        target = target_;
+    }
+
+    function arm(uint256 orderId_, Attack mode_) external {
+        attackOrderId = orderId_;
+        mode = mode_;
+        reentryFailed = false;
+    }
+
+    receive() external payable {
+        if (mode == Attack.Release) {
+            mode = Attack.None;
+            try target.release(attackOrderId) {} catch {
+                reentryFailed = true;
+            }
+        } else if (mode == Attack.Refund) {
+            mode = Attack.None;
+            try target.refund(attackOrderId) {} catch {
+                reentryFailed = true;
+            }
+        }
+    }
+}
+
+contract RejectingReceiver {
+    receive() external payable {
+        revert("no ether");
+    }
 }
