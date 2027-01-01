@@ -9,11 +9,14 @@ export async function POST(req: NextRequest) {
     const address = String(body?.address ?? "").toLowerCase();
     const card = body?.card;
     const sealPublic = body?.sealPublic;
-    if (!/^0x[a-f0-9]{40}$/.test(address) && !address.startsWith("qor1")) {
+    if (!/^(0x[a-f0-9]{40}|qor1[a-z0-9]{30,90})$/.test(address)) {
       return NextResponse.json({ error: "address required" }, { status: 400 });
     }
     if (!card || !sealPublic?.mlkemPublicKey || !sealPublic?.x25519PublicKey) {
       return NextResponse.json({ error: "card + sealPublic required" }, { status: 400 });
+    }
+    if (JSON.stringify({ card, sealPublic }).length > 32_768) {
+      return NextResponse.json({ error: "card payload too large" }, { status: 413 });
     }
     const key = address.replace(/[^a-z0-9]/g, "_");
     const doc = {

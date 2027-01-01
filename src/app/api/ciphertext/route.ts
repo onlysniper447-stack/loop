@@ -9,6 +9,12 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const envelopeText = body?.envelopeText;
     const meta = body?.meta ?? {};
+    if (typeof meta !== "object" || meta === null || Array.isArray(meta)) {
+      return NextResponse.json({ error: "meta must be an object" }, { status: 400 });
+    }
+    if (JSON.stringify(meta).length > 16_384) {
+      return NextResponse.json({ error: "meta too large" }, { status: 413 });
+    }
     if (typeof envelopeText !== "string" || !envelopeText.startsWith("qoreseal:")) {
       return NextResponse.json({ error: "envelopeText must be a qoreseal: envelope" }, { status: 400 });
     }
