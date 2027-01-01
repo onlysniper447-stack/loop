@@ -22,8 +22,14 @@ export async function POST(req: NextRequest) {
       title,
       description,
       preview,
-      filename: body?.filename ?? null,
-      bytes: body?.bytes ?? null,
+      filename:
+        typeof body?.filename === "string" && body.filename.length <= 255
+          ? body.filename
+          : null,
+      bytes:
+        typeof body?.bytes === "number" && Number.isInteger(body.bytes) && body.bytes >= 0
+          ? body.bytes
+          : null,
       createdAt: new Date().toISOString(),
     };
     await storePut("metadata", id, doc);

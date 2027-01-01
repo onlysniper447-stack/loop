@@ -20,11 +20,20 @@ function root(bucket: Bucket): string {
   return path.join("/tmp", "loop", bucket);
 }
 
+const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+
+function assertSafeId(id: string): void {
+  if (!SAFE_ID_RE.test(id)) {
+    throw new Error("Invalid blob id");
+  }
+}
+
 function keyOf(bucket: Bucket, id: string): string {
   return `${bucket}:${id}`;
 }
 
 export async function storePut(bucket: Bucket, id: string, value: unknown): Promise<void> {
+  assertSafeId(id);
   const text = JSON.stringify(value);
   mem().set(keyOf(bucket, id), text);
   const dir = root(bucket);
@@ -33,6 +42,7 @@ export async function storePut(bucket: Bucket, id: string, value: unknown): Prom
 }
 
 export async function storeGet(bucket: Bucket, id: string): Promise<unknown | null> {
+  assertSafeId(id);
   const k = keyOf(bucket, id);
   const hit = mem().get(k);
   if (hit) return JSON.parse(hit);
