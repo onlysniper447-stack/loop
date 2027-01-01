@@ -9,7 +9,9 @@
     "lint": "next lint",
     "prove": "node scripts/prove-seal-open.mjs",
     "test:contracts": "cd contracts && forge test",
-    "deploy:escrow:dry": "cd contracts && forge script script/DeployLoopEscrow.s.sol:DeployLoopEscrow --rpc-url https://evm-testnet.qore.host"
+    "deploy:escrow:dry": "cd contracts && forge script script/DeployLoopEscrow.s.sol:DeployLoopEscrow --rpc-url https://evm-testnet.qore.host",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run prove && npm run test:contracts"
   },
   "dependencies": {
     "@noble/hashes": "^1.7.1",
@@ -31,5 +33,8 @@
     "postcss": "^8",
     "tailwindcss": "^3.4.1",
     "typescript": "^5"
+  },
+  "engines": {
+    "node": "22.x"
   }
 }
